@@ -515,16 +515,6 @@ html { scroll-behavior: smooth; }
   100% { transform: translateY(100vh) rotate(720deg); opacity: 0; }
 }
 
-/* ===== XP POP (gain d'XP en direct dans le quiz) ===== */
-@keyframes xpFloat {
-  0% { opacity: 0; transform: translateY(8px) scale(.8); }
-  20% { opacity: 1; transform: translateY(0) scale(1.08); }
-  35% { transform: translateY(0) scale(1); }
-  80% { opacity: 1; transform: translateY(-6px); }
-  100% { opacity: 0; transform: translateY(-16px); }
-}
-.xp-pop { animation: xpFloat 1.8s ease-out forwards; }
-
 /* ===== IMMERSION QCM / EXAMEN ===== */
 /* Bonne réponse : halo vert qui pulse */
 @keyframes goodPulse {
@@ -635,7 +625,30 @@ html.js-reveal [data-reveal="scale"], html.js-reveal [data-reveal="left"], html.
 html.js-reveal [data-reveal] .anim-bar { transform: scaleX(0); transform-origin: left; transition: transform 1s cubic-bezier(0.16, 1, 0.3, 1) 0.35s; }
 html.js-reveal [data-reveal].revealed .anim-bar { transform: scaleX(1); }
 
+/* Titres mot à mot : chaque .w monte et se nette, décalé par --i */
+html.js-reveal [data-reveal="words"] { opacity: 1; transform: none; }
+html.js-reveal [data-reveal] .w { display: inline-block; opacity: 0; transform: translateY(0.45em); filter: blur(6px); transition: opacity 0.7s cubic-bezier(0.16, 1, 0.3, 1), transform 0.7s cubic-bezier(0.16, 1, 0.3, 1), filter 0.7s ease; transition-delay: calc(var(--i, 0) * 55ms + 80ms); }
+html.js-reveal [data-reveal].revealed .w { opacity: 1; transform: none; filter: none; }
+/* Éléments enfants en cascade (--d = délai) et petites « pastilles » qui rebondissent */
+html.js-reveal [data-reveal] .seq { opacity: 0; transform: translateY(10px); transition: opacity 0.6s ease, transform 0.6s cubic-bezier(0.16, 1, 0.3, 1); transition-delay: var(--d, 0ms); }
+html.js-reveal [data-reveal].revealed .seq { opacity: 1; transform: none; }
+html.js-reveal [data-reveal] .pop { opacity: 0; transform: scale(0.4); transition: opacity 0.3s ease, transform 0.6s cubic-bezier(0.34, 1.56, 0.64, 1); transition-delay: var(--d, 0ms); }
+html.js-reveal [data-reveal].revealed .pop { opacity: 1; transform: none; }
+/* Carte finale : s'ouvre depuis le centre */
+html.js-reveal [data-reveal="grow"] { transform: scale(0.9); transition-duration: 1s; }
+html.js-reveal [data-reveal="grow"] .glow { opacity: 0; transform: translate(-50%, -50%) scale(0.6); transition: opacity 1.2s ease 0.3s, transform 1.4s cubic-bezier(0.16, 1, 0.3, 1) 0.3s; }
+html.js-reveal [data-reveal="grow"].revealed .glow { opacity: 1; transform: translate(-50%, -50%); }
+
+/* Barre de lecture et parallaxe du hero (variables posées par ScrollFx) */
+.scroll-progress { position: fixed; top: 0; left: 0; right: 0; height: 3px; z-index: 60; pointer-events: none; transform-origin: left; transform: scaleX(var(--sp, 0)); background: linear-gradient(90deg, #4f46e5, #7c3aed); }
+.px-slow { transform: translate3d(0, calc(var(--sy, 0) * 0.25px), 0); }
+.px-fast { transform: translate3d(0, calc(var(--sy, 0) * -0.18px), 0); }
+.px-content { transform: translate3d(0, calc(var(--sy, 0) * 0.14px), 0); opacity: calc(1 - var(--sy, 0) / 700); will-change: transform, opacity; }
+
 @media (prefers-reduced-motion: reduce) {
+  html.js-reveal [data-reveal] .w, html.js-reveal [data-reveal] .seq, html.js-reveal [data-reveal] .pop, html.js-reveal [data-reveal="grow"] .glow { opacity: 1; transform: none; filter: none; transition: none; }
+  html.js-reveal [data-reveal="grow"] .glow { transform: translate(-50%, -50%); }
+  .px-slow, .px-fast, .px-content { transform: none; opacity: 1; }
   .hero-seq-1, .hero-seq-2, .hero-seq-3, .hero-seq-4, .hero-seq-5 { animation: none; opacity: 1; }
   .float-soft { animation: none; }
   html.js-reveal [data-reveal] { opacity: 1; transform: none; transition: none; }

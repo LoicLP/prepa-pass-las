@@ -60,7 +60,7 @@ export async function POST(request) {
           : `Ton panier ${period} est toujours là. Sans engagement, résiliable en un clic.`;
         await sendMail({ to: u.email, subject: `${firstName}, ton panier t'attend`, html: layout({ title: 'Tu étais à un clic', emoji: '🛒', paragraphs: [
           `Salut ${esc(firstName)} 👋`, offer,
-          `Tes XP, ta série et ton historique sont conservés : tu reprends exactement où tu en étais, avec les QCM illimités et les examens blancs en plus.`,
+          `Ta série et ton historique sont conservés : tu reprends exactement où tu en étais, avec les QCM illimités et les examens blancs en plus.`,
         ], cta: { href: url, label: 'Reprendre mon panier' }, footnote: 'Ce lien reste valable 30 jours.' }) });
         break;
       }

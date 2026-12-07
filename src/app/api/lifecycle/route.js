@@ -2,15 +2,14 @@ import { createClient } from '@supabase/supabase-js';
 import { NextResponse } from 'next/server';
 import { sendMail, layout, summarize, canEmail, SITE, esc } from '@/lib/mailer';
 import { isPromoActive, HEADLINE } from '@/lib/promo';
-import { facById } from '@/data/facs';
-import { facExams, fmtMinutes } from '@/data/facExams';
 
-/* Cron quotidien (vercel.json, 17 h UTC). Une séquence d'e-mails alignée sur
-   l'essai de 7 jours, plus deux rappels indépendants de l'âge du compte.
+/* Cron quotidien (vercel.json, 17 h UTC). Une séquence d'e-mails de bienvenue
+   (plus d'essai Premium offert depuis déc. 2026 : les e-mails « fin d'essai » sont retirés),
+   plus deux rappels indépendants de l'âge du compte.
    Chaque envoi est marqué dans app_metadata.lifecycle pour ne jamais être
    renvoyé. `?dry=1` liste sans envoyer. */
 
-const TRIAL_DAYS = 7;
+const UPSELL_DAY = 7; // âge du compte (jours) pour l'e-mail « ce que Premium change »
 const PROMO_REMINDERS = ['2026-10-24', '2026-10-30'];
 const DAY = 86400000;
 const parisToday = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' });
@@ -27,30 +26,18 @@ function build(stage, firstName, st) {
     case 'j1': return { subject: `${n}, ta série n'a pas encore commencé 🔥`, html: layout({ title: 'Pico t’attend toujours…', paragraphs: [
       `Salut ${esc(n)} 👋`,
       `Tu as créé ton compte sur Prépa PASS/LAS… mais ta <strong>série de révisions 🔥 n'a pas encore commencé</strong>.`,
-      `Bonne nouvelle : <strong>5 minutes suffisent</strong>. Cinq questions, ta série démarre, tes premiers XP tombent — et Pico calibre tes recommandations.`,
-      `Tu as encore <strong style="color:#7c3aed;">${TRIAL_DAYS - 1} jours de Premium offerts</strong> : QCM illimités, examens blancs, tout est débloqué.`,
+      `Bonne nouvelle : <strong>5 minutes suffisent</strong>. Cinq questions, ta série démarre — et Pico calibre tes recommandations.`,
+      `Le plan gratuit te donne <strong style="color:#7c3aed;">50 QCM corrigés par jour</strong> : largement de quoi lancer ta série.`,
     ], cta: { href: `${SITE}/dashboard`, label: 'Faire mes 5 premières questions →' }, footnote: 'La PASS se gagne 5 minutes à la fois. On est avec toi 💪' }) };
     case 'j3': return { subject: `${n}, ton bilan de 3 jours 📈`, html: layout({ title: 'Trois jours, un premier bilan', emoji: '📈', paragraphs: [
       `Salut ${esc(n)} 👋`,
       `Depuis ton arrivée : <strong>${st.total} session${st.total > 1 ? 's' : ''}</strong>${st.avg != null ? `, <strong>${st.avg} %</strong> de moyenne` : ''}${st.best ? `, et ton point fort c'est <strong>${esc(st.best[0])}</strong> (${st.best[1]} %)` : ''}.`,
       st.worst ? `<strong>${esc(st.worst[0])}</strong> te freine (${st.worst[1]} %) : trois QCM ciblés cette semaine et tu passes la barre.` : `Ajoute une deuxième matière à ton entraînement : Pico y trouvera tes vrais points faibles.`,
-      st.pile > 0 ? `Ta pile « À consolider » contient <strong>${st.pile} question${st.pile > 1 ? 's' : ''}</strong> — c'est là que les points se gagnent.` : `Il te reste ${TRIAL_DAYS - 3} jours de Premium offert pour tester les examens blancs.`,
+      st.pile > 0 ? `Ta pile « À consolider » contient <strong>${st.pile} question${st.pile > 1 ? 's' : ''}</strong> — c'est là que les points se gagnent.` : `Tes 50 QCM corrigés du jour t'attendent : c'est la régularité qui fait la différence.`,
     ], cta: dash }) };
-    case 'j6': return { subject: `Demain, ton Premium offert se termine`, html: layout({ title: 'Plus qu’un jour de Premium', emoji: '⏳', paragraphs: [
+    case 'post3': return { subject: `Ce que Premium change pour toi`, html: layout({ title: 'Passer à la vitesse supérieure', emoji: '🦉', paragraphs: [
       `Salut ${esc(n)} 👋`,
-      `Ton essai Premium se termine <strong>demain</strong>. Après, ton compte repasse en plan Découverte : un QCM par jour, toutes les fiches — mais plus d'examens blancs, de QCM illimités ni de progression détaillée.`,
-      st.recent > 0 ? `En ${st.daysActive} jour${st.daysActive > 1 ? 's' : ''} d'entraînement tu as fait ${st.recent} session${st.recent > 1 ? 's' : ''}${st.avg != null ? ` à ${st.avg} % de moyenne` : ''}. Ce rythme, c'est exactement ce que le Premium sert à tenir.` : `Tu n'as pas encore lancé de session : profite de cette dernière journée pour tester un examen blanc, c'est le meilleur aperçu du jour J.`,
-      offerLine(),
-    ], cta: tarifs }) };
-    case 'end': return { subject: `${n}, ton essai est terminé — et maintenant ?`, html: layout({ title: 'Ton essai Premium est terminé', emoji: '🎓', paragraphs: [
-      `Salut ${esc(n)} 👋`,
-      `Ton compte est repassé en plan Découverte : un QCM par jour, toutes les fiches, ton historique et ta série sont conservés.`,
-      st.pile > 0 ? `Ta pile « À consolider » t'attend avec <strong>${st.pile} question${st.pile > 1 ? 's' : ''}</strong>. Elle reste accessible.` : `Rien n'est perdu : tes XP, ta série et tes statistiques sont là.`,
-      `Pour continuer à ton rythme : ${offerLine()}`,
-    ], cta: { href: `${SITE}/tarifs`, label: 'Continuer en Premium' } }) };
-    case 'post3': return { subject: `Trois jours sans Premium : ça change quoi ?`, html: layout({ title: 'Ce qui te manque depuis trois jours', emoji: '🦉', paragraphs: [
-      `Salut ${esc(n)} 👋`,
-      `Un QCM par jour, c'est un entretien. Pour progresser, il faut le volume : les QCM illimités, les examens blancs chronométrés et la courbe par matière.`,
+      `50 QCM par jour, c'est une bonne base. Premium ajoute les QCM illimités, les examens blancs chronométrés, les cours complets et jusqu'à 70 cours importés.`,
       st.worst ? `Ton point faible reste <strong>${esc(st.worst[0])}</strong> (${st.worst[1]} %). C'est précisément ce que le coach de progression travaille avec toi.` : `Pico a besoin de sessions pour te dire quoi travailler — c'est le cœur du Premium.`,
       offerLine(),
     ], cta: { href: `${SITE}/tarifs`, label: 'Reprendre en Premium' } }) };
@@ -62,22 +49,15 @@ function build(stage, firstName, st) {
     case 'promo': return { subject: `Dernière ligne droite pour le Premium à −50 % à vie`, html: layout({ title: 'L’offre de rentrée se termine le 31 octobre', emoji: '🎓', paragraphs: [
       `Salut ${esc(n)} 👋`,
       `Jusqu'au 31 octobre, le Premium est à <strong>${HEADLINE.monthlyPromo} €/mois</strong> au lieu de ${HEADLINE.monthlyFull} € — et ce prix reste le tien tant que tu restes abonné. Après, il repasse au tarif plein.`,
-      `Sans engagement, résiliable en un clic. Tes XP, ta série et ton historique restent tels quels.`,
+      `Sans engagement, résiliable en un clic. Ta série et ton historique restent tels quels.`,
     ], cta: { href: `${SITE}/tarifs`, label: 'Profiter de l’offre' } }) };
     case 'j30': {
-      const fac = facById(st.facId); const ex = facExams(st.facId)?.exams?.filter((e) => e.minutes) || [];
-      const fmt = fac && ex.length ? ` À ${fac.name}, ${ex.slice(0, 3).map((e) => `${e.label.toLowerCase()} en ${fmtMinutes(e.minutes)}`).join(', ')}… : entraîne-toi dans ce format avec les épreuves par UE.` : '';
-      return { subject: `J-30 avant tes partiels${fac?.city ? ` à ${fac.city}` : ''} ⏳`, html: layout({ title: 'Un mois avant tes partiels', emoji: '⏳', paragraphs: [
+      return { subject: `J-30 avant tes partiels ⏳`, html: layout({ title: 'Un mois avant tes partiels', emoji: '⏳', paragraphs: [
         `Salut ${esc(n)} 👋`,
-        `Tes partiels sont dans <strong>30 jours</strong> (${esc(st.examLabel)}).${esc(fmt)}`,
-        `Le bon rythme pour le dernier mois : une épreuve par UE par semaine au barème de ta fac, et ta pile « À consolider » vidée chaque soir. Les points clés, pas les détails.`,
+        `Tes partiels sont dans <strong>30 jours</strong> (${esc(st.examLabel)}).`,
+        `Le bon rythme pour le dernier mois : une épreuve par UE par semaine, et ta pile « À consolider » vidée chaque soir. Les points clés, pas les détails.`,
       ], cta: { href: `${SITE}/examen`, label: 'Lancer une épreuve par UE' } }) };
     }
-    case 'fac': return { subject: `${n}, dans quelle fac prépares-tu le concours ?`, html: layout({ title: 'Une info pour noter tes examens blancs comme ta fac', emoji: '🎓', paragraphs: [
-      `Salut ${esc(n)} 👋`,
-      `Nouveau sur Prépa PASS/LAS : les <strong>examens blancs par UE</strong> sont notés sur 20 <strong>au barème de ta faculté</strong> (points négatifs, différences, tout ou rien…), et les questions s'adaptent au style de ses annales.`,
-      `Il nous manque une seule chose pour l'activer : ta faculté. Ça prend 30 secondes dans « Mon compte », et tu pourras corriger le barème si tes MCC ont changé.`,
-    ], cta: { href: `${SITE}/dashboard?section=account`, label: 'Renseigner ma faculté' } }) };
     default: return null;
   }
 }
@@ -111,10 +91,8 @@ export async function GET(request) {
     if (!paid) {
       if (!lc.j1 && !u.app_metadata?.relance_j1 && age >= 0.8 && age < 3 && st.total === 0) stage = 'j1';
       else if (!lc.j3 && age >= 3 && age < 5 && st.total > 0) stage = 'j3';
-      else if (!lc.j6 && age >= TRIAL_DAYS - 1 && age < TRIAL_DAYS) stage = 'j6';
-      else if (!lc.end && age >= TRIAL_DAYS && age < TRIAL_DAYS + 2) stage = 'end';
-      else if (!lc.post3 && age >= TRIAL_DAYS + 3 && age < TRIAL_DAYS + 5 && st.total > 0) stage = 'post3';
-      else if (isPromoActive() && PROMO_REMINDERS.includes(today) && !lc[`promo_${today}`] && age >= TRIAL_DAYS) stage = 'promo';
+      else if (!lc.post3 && age >= UPSELL_DAY && age < UPSELL_DAY + 2 && st.total > 0) stage = 'post3';
+      else if (isPromoActive() && PROMO_REMINDERS.includes(today) && !lc[`promo_${today}`] && age >= UPSELL_DAY) stage = 'promo';
     }
     // J-30 avant la date de concours renseignée (tous les comptes, une fois par date)
     const exam = u.user_metadata?.exam_date;
@@ -124,7 +102,7 @@ export async function GET(request) {
     }
     if (!stage && st.pile >= 10 && (!lc.pile || now - new Date(lc.pile).getTime() > 7 * DAY) && age >= 2) stage = 'pile';
     // Comptes sans faculté renseignée (créés avant le profil de révision) : une seule fois, aux comptes qui ont déjà révisé ou récents.
-    if (!stage && !lc.fac && !u.user_metadata?.profile?.fac && age >= 1 && ((p.session_count || 0) > 0 || age < 30)) stage = 'fac';
+    // Mail « dans quelle fac ? » retiré : la faculté est demandée à l'inscription et n'adapte plus le site.
     if (stage) plan.push({ u, stage, firstName, st });
   }
 

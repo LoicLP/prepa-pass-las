@@ -15,6 +15,12 @@ const PREMIUM_CONFIG = {
 };
 
 const TIER_CONFIG = {
+  // Plan gratuit : quota de QCM du jour atteint
+  daily: {
+    ...PREMIUM_CONFIG,
+    title: 'Tes 50 QCM du jour sont faits',
+    description: 'Le plan gratuit comprend 50 QCM corrig\u00e9s par jour. Reviens demain, ou passe Premium pour des QCM illimit\u00e9s et les examens blancs.',
+  },
   essentiel: PREMIUM_CONFIG,
   'premium+': PREMIUM_CONFIG,
 };

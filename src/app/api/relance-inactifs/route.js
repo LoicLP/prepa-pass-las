@@ -26,7 +26,7 @@ function emailHtml(firstName, trialLeftHours) {
           Tu as créé ton compte sur Prépa PASS/LAS… mais ta <strong>série de révisions 🔥 n'a pas encore commencé</strong>.
         </p>
         <p style="margin:0 0 14px;font-size:15px;color:#374151;line-height:1.6;">
-          Bonne nouvelle : <strong>5 minutes suffisent</strong>. Cinq questions, ta série démarre, tes premiers XP tombent — et Pico calibre tes recommandations.
+          Bonne nouvelle : <strong>5 minutes suffisent</strong>. Cinq questions, ta série démarre — et Pico calibre tes recommandations.
         </p>
         <p style="margin:0 0 24px;font-size:15px;color:#374151;line-height:1.6;">${trialLine}</p>
         <table width="100%" cellpadding="0" cellspacing="0"><tr><td align="center">
@@ -112,7 +112,7 @@ export async function GET(request) {
   const erreurs = [];
   for (const u of sansSession) {
     const firstName = (u.user_metadata?.full_name || u.email).split(/[ @]/)[0];
-    const trialLeftHours = Math.max(0, Math.round((new Date(u.created_at).getTime() + 48 * H - now) / H));
+    const trialLeftHours = 0; // plus d'essai Premium offert depuis déc. 2026
     try {
       await transporter.sendMail({
         from: `"Pico · Prépa PASS/LAS" <${process.env.SMTP_USER}>`,

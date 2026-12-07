@@ -2,9 +2,9 @@
 
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { getProfile, styleFor, BAREMES, programFor } from '@/lib/profile';
-import { noteSur20, strategyFor, analyzeAnswers } from '@/lib/bareme';
+import { noteSur20, strategyFor, analyzeAnswers, BAREME_COMMUN } from '@/lib/bareme';
 import { facById } from '@/data/facs';
-import { facExams, examFor, fmtMinutes } from '@/data/facExams';
+import { fmtMinutes } from '@/data/facExams';
 import Link from 'next/link';
 import { useTimer } from '@/hooks/useTimer';
 import { useSupabaseStats } from '@/hooks/useSupabaseStats';
@@ -15,10 +15,11 @@ import { shuffleAllOptions } from '@/utils/shuffle';
 import { SUBJECT_COLORS, SUBJECT_ICONS, getSubjectName } from '@/data/constants';
 import { useGeminiQuestions } from '@/hooks/useGeminiQuestions';
 import { useAuth } from '@/contexts/AuthContext';
+import { supabase } from '@/lib/supabase';
 import { usePremium } from '@/contexts/PremiumContext';
 import LoginRequiredModal from '@/components/ui/LoginRequiredModal';
 import UpgradeModal from '@/components/ui/UpgradeModal';
-import { FLUO_HEX } from '@/components/fiches/BristolCard';
+import { subjectById, SubjectLogo } from '@/app/dashboard/subjectStyle';
 
 const LOADING_TIPS = [
   { icon: '💡', text: 'Relisez vos erreurs après chaque épreuve pour progresser plus vite.' },
@@ -48,14 +49,61 @@ function getIconPath(subjectId) {
 }
 
 /* ========== SUB-COMPONENTS ========== */
+/* ---------- Langage visuel commun (celui des QCM et de « Fiches et cours ») ----------
+   Capsules teintées, cartes blanches cerclées, pastilles blanches et noires. */
+const tint = (rgb, a) => `linear-gradient(rgba(${rgb},${a}),rgba(${rgb},${a})), hsl(0 0% 95%)`;
+const ring = (a = 0.08) => ({ boxShadow: `inset 0 0 0 1px rgba(0,0,0,${a})` });
+const capsule = (rgb, a = 0.10) => ({ background: tint(rgb, a), boxShadow: `inset 0 0 0 1px rgba(${rgb},.14)` });
+const PILL = 'h-11 px-4 rounded-full bg-white text-[13px] font-bold text-[#0d0d0d] inline-flex items-center justify-center gap-2 transition-colors hover:bg-[hsl(0_0%_97%)] disabled:opacity-50';
+const BLACK = 'h-12 px-6 rounded-full bg-[#141414] text-white text-[14px] font-bold inline-flex items-center justify-center gap-2 transition-colors hover:bg-black/80 disabled:opacity-40 disabled:cursor-not-allowed';
+const KICK = 'm-0 text-[11.5px] font-extrabold uppercase tracking-[0.07em]';
+const H1 = 'm-0 font-jakarta text-[30px] md:text-[40px] font-extrabold tracking-[-0.035em] leading-[1.08] text-[#0d0d0d]';
+const shell = (onBack) => `pb-16 bg-slate-50 text-[#0d0d0d] ${onBack ? 'pt-6 md:pt-10' : 'pt-24 md:pt-28 min-h-screen'}`;
+const EXAM = '228,87,112';      // rose « Examen blanc » du tableau de bord
+const COURS = '14,116,144';
+const norm = (s) => (s || '').normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
+const ArrowR = ({ className = 'w-4 h-4' }) => <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.3" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" d="M13.5 4.5 21 12m0 0-7.5 7.5M21 12H3" /></svg>;
+const Spark = ({ className = 'w-4 h-4' }) => <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" d="M9.813 15.904 9 18.75l-.813-2.846a4.5 4.5 0 0 0-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 0 0 3.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 0 0 3.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 0 0-3.09 3.09Z" /></svg>;
+const Check = ({ className = 'w-4 h-4', sw = 2.6 }) => <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={sw} aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" d="m4.5 12.75 6 6 9-13.5" /></svg>;
+const Cross = ({ className = 'w-4 h-4', sw = 2.6 }) => <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={sw} aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" /></svg>;
+const CoursIcon = ({ className = 'w-4 h-4' }) => <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.9" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 0 0-9-9Z" /></svg>;
+const ICON = {
+  cap: 'M4.26 10.147a60.438 60.438 0 0 0-.491 6.347A48.62 48.62 0 0 1 12 20.904a48.62 48.62 0 0 1 8.232-4.41 60.46 60.46 0 0 0-.491-6.347m-15.482 0a50.636 50.636 0 0 0-2.658-.813A59.906 59.906 0 0 1 12 3.493a59.903 59.903 0 0 1 10.399 5.84c-.896.248-1.783.52-2.658.814m-15.482 0A50.717 50.717 0 0 1 12 13.489a50.702 50.702 0 0 1 7.74-3.342M6.75 15a.75.75 0 1 0 0-1.5.75.75 0 0 0 0 1.5Zm0 0v-3.675A55.378 55.378 0 0 1 12 8.443m-7.007 11.55A5.981 5.981 0 0 0 6.75 15.75v-1.5',
+  clock: 'M12 6v6h4.5m4.5 0a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z',
+  book: 'M12 6.042A8.967 8.967 0 0 0 6 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 0 1 6 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 0 1 6-2.292c1.052 0 2.062.18 3 .512v14.25A8.987 8.987 0 0 0 18 18a8.967 8.967 0 0 0-6 2.292m0-14.25v14.25',
+  pen: 'm16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L10.582 16.07a4.5 4.5 0 0 1-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 0 1 1.13-1.897l8.932-8.931Zm0 0L19.5 7.125M18 14v4.75A2.25 2.25 0 0 1 15.75 21H5.25A2.25 2.25 0 0 1 3 18.75V8.25A2.25 2.25 0 0 1 5.25 6H10',
+};
+const Ico = ({ d, className = 'w-5 h-5', sw = 1.9 }) => <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={sw} aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" d={d} /></svg>;
 
-/* Bouton retour commun aux écrans de préparation (même dessin que le QCM). */
+/* Trois chiffres clés (questions, chrono, correction). */
+function Facts({ items, dark = false }) {
+  return (
+    <div className="grid grid-cols-3 gap-2">
+      {items.map(([big, small]) => (
+        <div key={small} className="rounded-[18px] py-3.5 text-center" style={{ background: dark ? 'rgba(255,255,255,.05)' : 'hsl(0 0% 96%)' }}>
+          <span className={`block font-jakarta text-[19px] sm:text-[21px] font-extrabold tracking-[-0.02em] leading-none ${dark ? 'text-white' : ''}`}>{big}</span>
+          <span className={`block text-[11.5px] font-semibold mt-1.5 ${dark ? 'text-white/50' : 'text-[#8a8a93]'}`}>{small}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/* Choix d'une valeur (nombre de questions, durée) : pastille noire quand choisie. */
+function Choice({ active, onClick, big, small }) {
+  return (
+    <button onClick={onClick} className="rounded-[18px] py-3.5 text-center transition-colors" style={active ? { background: '#141414', color: '#fff' } : { background: '#fff', ...ring(0.1) }}>
+      <span className="block font-jakarta text-[16px] sm:text-[20px] font-extrabold tracking-[-0.02em] leading-none whitespace-nowrap">{big}</span>
+      {small && <span className={`block text-[11.5px] font-semibold mt-1.5 ${active ? 'text-white/65' : 'text-[#8a8a93]'}`}>{small}</span>}
+    </button>
+  );
+}
+
+/* Bouton retour commun : pastille blanche cerclée, la flèche glisse au survol. */
 function BackButton({ onClick, children = 'Retour', className = '' }) {
   return (
-    <button onClick={onClick} className={`group inline-flex items-center gap-2.5 pl-1.5 pr-4 py-1.5 rounded-full bg-white border border-gray-200 text-[13px] font-semibold text-gray-600 shadow-[0_1px_2px_rgba(15,16,32,0.04)] hover:border-indigo-300 hover:text-indigo-700 hover:shadow-[0_4px_12px_-4px_rgba(79,70,229,0.25)] transition-all ${className}`}>
-      <span className="w-7 h-7 rounded-full bg-slate-100 group-hover:bg-indigo-50 flex items-center justify-center transition-colors">
-        <svg className="w-3.5 h-3.5 transition-transform group-hover:-translate-x-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.4"><path strokeLinecap="round" strokeLinejoin="round" d="M10.5 19.5 3 12m0 0 7.5-7.5M3 12h18" /></svg>
-      </span>
+    <button onClick={onClick} className={`group ${PILL} pl-3 ${className}`} style={ring(0.08)}>
+      <svg className="w-4 h-4 transition-transform group-hover:-translate-x-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.2"><path strokeLinecap="round" strokeLinejoin="round" d="M10.5 19.5 3 12m0 0 7.5-7.5M3 12h18" /></svg>
       {children}
     </button>
   );
@@ -70,75 +118,50 @@ function SubjectIcon({ subjectId, className = 'w-5 h-5' }) {
   );
 }
 
-/* Confirmation modal before starting a fiche-based exam */
+/* Fenêtre de confirmation commune (quitter, rendre la copie). */
+function Modal({ onClose, children }) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <div className="absolute inset-0 bg-[rgba(15,16,32,.45)] backdrop-blur-[3px]" onClick={onClose} />
+      <div className="relative bg-white text-[#0d0d0d] rounded-[28px] p-6 max-w-sm w-full animate-[modalEnter_0.25s_ease-out] flex flex-col gap-5" style={{ boxShadow: '0 30px 80px rgba(15,16,32,.25)' }}>{children}</div>
+    </div>
+  );
+}
+
 /* Quit confirmation modal */
 function QuitModal({ answered, total, timerFormatted, onContinue, onQuit }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={onContinue} />
-      <div className="relative bg-white rounded-2xl p-6 max-w-sm w-full shadow-xl animate-[modalEnter_0.25s_ease-out]">
-        <div className="text-center mb-5">
-          <div className="w-12 h-12 mx-auto bg-amber-100 rounded-full flex items-center justify-center mb-3">
-            <svg className="w-6 h-6 text-amber-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126ZM12 15.75h.007v.008H12v-.008Z" />
-            </svg>
-          </div>
-          <h3 className="font-bold text-gray-900 text-lg mb-1">Quitter l&apos;&eacute;preuve ?</h3>
-          <p className="text-sm text-gray-500">Votre progression sera perdue.</p>
-        </div>
-        <div className="bg-gray-50 rounded-xl p-3 mb-5 flex justify-around text-center">
-          <div>
-            <p className="text-lg font-bold text-gray-900">{answered}/{total}</p>
-            <p className="text-xs text-gray-500">R&eacute;pondues</p>
-          </div>
-          <div className="w-px bg-gray-200" />
-          <div>
-            <p className="text-lg font-bold text-gray-900">{timerFormatted}</p>
-            <p className="text-xs text-gray-500">Restant</p>
-          </div>
-        </div>
-        <div className="flex gap-3">
-          <button onClick={onContinue} className="flex-1 py-3 border-2 border-gray-200 rounded-xl font-bold text-gray-600 text-sm hover:border-gray-300 transition-colors">
-            Continuer
-          </button>
-          <button onClick={onQuit} className="flex-1 py-3 bg-red-600 text-white rounded-xl font-bold text-sm hover:bg-red-700 transition-colors">
-            Quitter
-          </button>
-        </div>
+    <Modal onClose={onContinue}>
+      <div>
+        <h3 className="m-0 font-jakarta font-extrabold text-[22px] tracking-[-0.02em]">Quitter l&rsquo;&eacute;preuve&nbsp;?</h3>
+        <p className="m-0 mt-1 text-[14px] text-[#6b6b73]">Ta copie ne sera pas corrig&eacute;e.</p>
       </div>
-    </div>
+      <Facts items={[[`${answered}/${total}`, 'Répondues'], [timerFormatted, 'Restant'], ['—', 'Note']]} />
+      <div className="flex gap-2">
+        <button onClick={onContinue} className={`${BLACK} flex-1 h-11`}>Continuer</button>
+        <button onClick={onQuit} className={`${PILL} flex-1 text-red-600`} style={{ boxShadow: 'inset 0 0 0 1px rgba(220,38,38,.3)' }}>Quitter</button>
+      </div>
+    </Modal>
   );
 }
 
 /* Finish confirmation modal */
 function FinishModal({ unanswered, onConfirm, onCancel }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={onCancel} />
-      <div className="relative bg-white rounded-2xl p-6 max-w-sm w-full shadow-xl animate-[modalEnter_0.25s_ease-out]">
-        <div className="text-center mb-5">
-          <div className="w-12 h-12 mx-auto bg-primary-100 rounded-full flex items-center justify-center mb-3">
-            <svg className="w-6 h-6 text-primary-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-              <path strokeLinecap="round" strokeLinejoin="round" d="m4.5 12.75 6 6 9-13.5" />
-            </svg>
-          </div>
-          <h3 className="font-bold text-gray-900 text-lg mb-1">Terminer l&apos;&eacute;preuve ?</h3>
-          {unanswered > 0 ? (
-            <p className="text-sm text-gray-500">Vous avez <strong className="text-amber-600">{unanswered} question{unanswered > 1 ? 's' : ''}</strong> sans r&eacute;ponse.</p>
-          ) : (
-            <p className="text-sm text-gray-500">Vous avez r&eacute;pondu &agrave; toutes les questions.</p>
-          )}
-        </div>
-        <div className="flex gap-3">
-          <button onClick={onCancel} className="flex-1 py-3 border-2 border-gray-200 rounded-xl font-bold text-gray-600 text-sm hover:border-gray-300 transition-colors">
-            Continuer
-          </button>
-          <button onClick={onConfirm} className="flex-1 py-3 bg-primary-600 text-white rounded-xl font-bold text-sm hover:bg-primary-700 transition-colors">
-            Terminer
-          </button>
-        </div>
+    <Modal onClose={onCancel}>
+      <div>
+        <h3 className="m-0 font-jakarta font-extrabold text-[22px] tracking-[-0.02em]">Rendre ta copie&nbsp;?</h3>
+        <p className="m-0 mt-1 text-[14px] text-[#6b6b73]">
+          {unanswered > 0
+            ? <>Il te reste <strong className="text-amber-700">{unanswered} question{unanswered > 1 ? 's' : ''}</strong> sans r&eacute;ponse.</>
+            : <>Tu as r&eacute;pondu &agrave; toutes les questions.</>}
+        </p>
       </div>
-    </div>
+      <div className="flex gap-2">
+        <button onClick={onCancel} className={`${PILL} flex-1`} style={ring(0.12)}>Continuer</button>
+        <button onClick={onConfirm} className={`${BLACK} flex-1 h-11`}>Rendre <Check className="w-4 h-4" /></button>
+      </div>
+    </Modal>
   );
 }
 
@@ -168,7 +191,7 @@ function ExamTimerRing({ seconds, totalSeconds, dark = false }) {
 }
 
 /* ========== MAIN PAGE COMPONENT ========== */
-export default function ExamenPage({ onBack = null, onViewChange = null }) {
+export default function ExamenPage({ onBack = null, onViewChange = null, initialConfig = null, onOpenMesCours = null }) {
   // ----- State machine -----
   const [view, setView] = useState('hero');
   const [ueSubject, setUeSubject] = useState(null);
@@ -206,8 +229,23 @@ export default function ExamenPage({ onBack = null, onViewChange = null }) {
   const pillsRef = useRef(null);
 
   // ----- Auth & Premium -----
-  const { user } = useAuth();
+  const { user, accessToken } = useAuth();
   const { isEssentiel, isPremiumPlus } = usePremium();
+  // Épreuve à partir des cours importés (« Mes cours ») : un ou plusieurs, questions mélangées.
+  const [myCours, setMyCours] = useState(null);
+  const [coursQuery, setCoursQuery] = useState('');
+  const [coursSel, setCoursSel] = useState([]);
+  const [coursCount, setCoursCount] = useState(20);
+  const [coursError, setCoursError] = useState(null);
+  useEffect(() => {
+    if (!accessToken || (view !== 'modeChoice' && view !== 'coursSelection') || myCours) return;
+    let dead = false;
+    fetch('/api/mes-cours', { headers: { Authorization: `Bearer ${accessToken}` } })
+      .then(r => (r.ok ? r.json() : { cours: [] }))
+      .then(d => { if (!dead) setMyCours(Array.isArray(d?.cours) ? d.cours : []); })
+      .catch(() => { if (!dead) setMyCours([]); });
+    return () => { dead = true; };
+  }, [accessToken, view, myCours]);
   const prog = useMemo(() => programFor(getProfile(user)), [user]); // UE de la fac d'abord
 
   // ----- Finish ref for timer callback -----
@@ -312,8 +350,8 @@ export default function ExamenPage({ onBack = null, onViewChange = null }) {
       setShowLoginModal(true);
       return;
     }
-    // Examen complet (40q) = Premium+ requis
-    if (source.type === 'mixed') {
+    // Examen complet (40q) et épreuve sur ses cours = Premium+ requis
+    if (source.type === 'mixed' || source.type === 'cours') {
       if (!isPremiumPlus) {
         setUpgradeTier('premium+');
         setShowUpgradeModal(true);
@@ -334,14 +372,38 @@ export default function ExamenPage({ onBack = null, onViewChange = null }) {
     if (source.type === 'mixed') {
       duration = 60;
       qCount = 40;
-    } else if (source.type === 'ue') {
-      // Épreuve par UE : format choisi par l'étudiant, noté au barème de sa faculté
+    } else if (source.type === 'ue' || source.type === 'cours') {
+      // Épreuve par UE : format choisi par l'étudiant, noté au barème commun
       duration = source.duration || 45;
       qCount = source.count || 30;
     }
     setExamDuration(duration);
     setExamQuestionCount(qCount);
     setView('loading');
+
+    // Épreuve sur ses cours : chaque cours rédige sa part (depuis son seul contenu), puis tout est mélangé.
+    if (source.type === 'cours') {
+      const k = source.ids.length; const base = Math.floor(qCount / k); let rest = qCount % k;
+      const want = source.ids.map(() => base + (rest-- > 0 ? 1 : 0));
+      const res = await Promise.allSettled(source.ids.map((id, i) =>
+        fetch(`/api/mes-cours/${id}/qcm`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` }, body: JSON.stringify({ section: 'all', n: want[i] + 2 }) })
+          .then(async (r) => { const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || 'La rédaction des questions a échoué.'); return (d.questions || []).slice(0, want[i]).map(q => ({ ...q, subject: source.subjects[i] || null, coursTitle: k > 1 ? source.titles[i] : null })); })));
+      const qs = res.flatMap(r => (r.status === 'fulfilled' ? r.value : []));
+      if (qs.length < 2) {
+        const err = res.find(r => r.status === 'rejected');
+        setCoursError(err?.reason?.message || 'Impossible de rédiger cette épreuve. Réessaie dans un instant.');
+        setView('coursSelection');
+        return;
+      }
+      // Cours courts : moins de questions que demandé → le chrono suit (1 min 30 par question).
+      if (qs.length < qCount) {
+        setExamDuration(Math.max(5, Math.round(qs.length * 1.5)));
+        setExamQuestionCount(qs.length);
+        setSelectedTopic(t => ({ ...t, count: qs.length, asked: qCount }));
+      }
+      startWithQuestions(k > 1 ? shuffleArray(qs) : qs);
+      return;
+    }
 
     // Try AI generation first
     const subjectId = source.subject || source.subjectId || null;
@@ -359,7 +421,7 @@ export default function ExamenPage({ onBack = null, onViewChange = null }) {
     // Fallback to static questions
     const qs = generateStaticQuestions(source, qCount);
     startWithQuestions(qs);
-  }, [user, isEssentiel, isPremiumPlus, generateStaticQuestions, generateAIQuestions, startWithQuestions, timer]);
+  }, [user, accessToken, isEssentiel, isPremiumPlus, generateStaticQuestions, generateAIQuestions, startWithQuestions, timer]);
 
   // ----- Fiche selection -----
   const selectFiche = useCallback((ficheId) => {
@@ -471,6 +533,17 @@ export default function ExamenPage({ onBack = null, onViewChange = null }) {
     if (onBack) { onBack(); } else { setView('hero'); }
   }, [timer, onBack]);
 
+  // ----- Refaire une épreuve passée (depuis Progression) : mêmes questions, même durée -----
+  useEffect(() => {
+    if (initialConfig?.type !== 'replay' || !initialConfig.questions?.length) return;
+    const t = initialConfig.topic || {};
+    setSelectedTopic({ ...t, type: t.type === 'ue' ? 'ue' : (t.type || 'custom'), replay: true });
+    setExamDuration(t.durationMin || Math.max(5, Math.round(initialConfig.questions.length * 1.5)));
+    setExamQuestionCount(initialConfig.questions.length);
+    startWithQuestions(initialConfig.questions);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // ----- Save stats on results -----
   useEffect(() => {
     if (view !== 'results' || questions.length === 0) return;
@@ -491,10 +564,33 @@ export default function ExamenPage({ onBack = null, onViewChange = null }) {
       subjectName = 'Examen complet';
     }
 
-    const profileBareme = getProfile(user).bareme || 'partiel';
+    const profileBareme = BAREME_COMMUN; // même barème pour tous
     const note20 = selectedTopic?.type === 'ue' ? noteSur20(questions, answers, profileBareme) : null;
+    // Détail de l'épreuve (questions, cases cochées, correction) : relecture et « refaire » depuis Progression.
+    const sessionId = (typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID() : null;
+    if (sessionId && supabase && user) {
+      const items = questions.map((q, i) => {
+        const a = answers[i];
+        const picked = Array.isArray(a) ? a : (Number.isInteger(a) ? [a] : []);
+        return {
+          question: q.question, subject: q.subject || selectedTopic?.subject || null, explanation: q.explanation || null,
+          options: (q.options || []).map(o => ({ text: o.text, correct: !!o.correct })),
+          picked, multi: !!q.multi, selected: !q.multi && Number.isInteger(a) ? a : null,
+          idk: picked.length === 0, correct: isAnswerCorrect(q, a),
+        };
+      });
+      supabase.auth.getSession().then(({ data }) => {
+        const token = data?.session?.access_token;
+        if (!token) return;
+        return fetch('/api/qcm-details', {
+          method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ id: sessionId, topic: { type: selectedTopic?.type || 'custom', subject: selectedTopic?.subject || null, subjectName, title: selectedTopic?.title || subjectName, durationMin: examDuration, count: questions.length, exam: true }, items }),
+        });
+      }).catch(() => {}); // le détail est un bonus : l'épreuve reste enregistrée sans lui
+    }
     setStats(prev => {
       const newSession = {
+        ...(sessionId ? { id: sessionId, detail: true } : {}),
         subject: subjectId,
         subjectName,
         correct,
@@ -688,450 +784,432 @@ export default function ExamenPage({ onBack = null, onViewChange = null }) {
   }
 
   // ===== MODE CHOICE VIEW =====
+  // Couleur de l'épreuve en cours : matière, cours importés, thème libre ou examen complet.
+  const topicRgb = (t = selectedTopic) => {
+    if (!t) return EXAM;
+    if (t.type === 'mixed') return EXAM;
+    if (t.subject && subjectById(t.subject)) return subjectById(t.subject).rgb;
+    if (t.type === 'cours') return COURS;
+    if (t.type === 'custom') return '124,58,237';
+    return '79,70,229';
+  };
+  const topicLabel = selectedTopic?.type === 'mixed' ? 'Examen complet' : (selectedTopic?.title || selectedTopic?.subjectName || 'Épreuve');
+  const modals = (
+    <>
+      {showLoginModal && <LoginRequiredModal onClose={() => setShowLoginModal(false)} />}
+      {showUpgradeModal && <UpgradeModal requiredTier={upgradeTier} onClose={() => setShowUpgradeModal(false)} />}
+    </>
+  );
+  const rowCls = 'group w-full flex items-center gap-3.5 px-3 py-3 rounded-[18px] text-left hover:bg-[hsl(0_0%_97%)] transition-colors';
+  const arrow = <span className="w-9 h-9 rounded-full grid place-items-center shrink-0 bg-[hsl(0_0%_95%)] text-[#2b2b31] transition-colors group-hover:bg-[#141414] group-hover:text-white"><ArrowR /></span>;
+  const searchBox = ({ value, onChange, placeholder, rgb, onEnter, autoFocus = false }) => (
+    <div className="flex items-center gap-3 rounded-[22px] bg-white pl-5 pr-2 h-[58px] transition-shadow focus-within:shadow-[inset_0_0_0_2px_rgba(var(--r),.55),0_0_0_5px_rgba(var(--r),.10)]" style={{ ...ring(0.1), '--r': rgb }}>
+      <svg className="w-5 h-5 shrink-0" style={{ color: `rgb(${rgb})` }} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.2"><path strokeLinecap="round" strokeLinejoin="round" d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z" /></svg>
+      <input type="text" autoFocus={autoFocus} value={value} onChange={e => onChange(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') onEnter?.(); }} placeholder={placeholder} aria-label={placeholder}
+        className="flex-1 min-w-0 text-[16px] placeholder-[#9a9aa3] outline-none bg-transparent" />
+      {value && <button onClick={() => onChange('')} aria-label="Effacer" className="w-10 h-10 rounded-full grid place-items-center text-[#8a8a93] hover:bg-black/[0.04]"><Cross className="w-4 h-4" /></button>}
+    </div>
+  );
+
+  // ===== LANCEUR : quelle épreuve ? =====
   if (view === 'modeChoice') {
-    const bar = (BAREMES.find(b => b.id === (getProfile(user).bareme || 'partiel')) || BAREMES[0]).label;
-    const Row = ({ onClick, color, icon, title, desc, meta, badge, big = false }) => (
-      <button onClick={onClick} className={`group w-full flex items-center gap-4 text-left rounded-2xl border transition-all ${big ? 'p-5 bg-emerald-50/60 border-emerald-200 hover:bg-emerald-50 hover:border-emerald-300' : 'p-4 bg-slate-50 border-gray-200 hover:bg-white hover:border-indigo-300 hover:shadow-[0_8px_20px_-12px_rgba(79,70,229,0.35)]'}`}>
-        <span className={`${big ? 'w-12 h-12' : 'w-10 h-10'} rounded-xl flex items-center justify-center shrink-0 text-white`} style={{ background: color, boxShadow: `0 4px 12px ${color}55` }}>
-          <svg className={big ? 'w-6 h-6' : 'w-[18px] h-[18px]'} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">{icon}</svg>
-        </span>
-        <span className="flex-1 min-w-0">
-          <span className="flex items-center gap-2 flex-wrap">
-            <span className={`${big ? 'text-[17px]' : 'text-[15px]'} font-bold text-gray-900 leading-tight`}>{title}</span>
-            {badge}
-          </span>
-          <span className="block text-[13px] text-gray-500 mt-0.5 leading-snug">{desc}</span>
-          {meta && <span className="block text-[11.5px] font-semibold mt-1.5" style={{ color }}>{meta}</span>}
-        </span>
-        <svg className="w-4 h-4 text-gray-300 group-hover:text-indigo-500 shrink-0 transition-colors" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.2"><path strokeLinecap="round" strokeLinejoin="round" d="m8.25 4.5 7.5 7.5-7.5 7.5" /></svg>
-      </button>
-    );
+    const nCours = myCours?.length || 0;
+    const TILES = [
+      { key: 'ue', rgb: '79,70,229', title: 'Une UE', sub: 'Format concours', icon: <Ico d={ICON.clock} />, go: () => { setUeSubject(null); setView('ueSelection'); } },
+      { key: 'fiche', rgb: '5,150,105', title: 'Une fiche', sub: `${fichesCount} fiches`, icon: <Ico d={ICON.book} />, go: () => { setSubjectFilter('all'); setSearchQuery(''); setView('fichesSelection'); } },
+      { key: 'cours', rgb: COURS, title: 'Mes cours', sub: myCours === null ? 'Un ou plusieurs' : nCours ? `${nCours} cours, mélangeables` : 'Importe le tien', icon: <CoursIcon className="w-5 h-5" />, go: () => { setCoursQuery(''); setCoursError(null); setView('coursSelection'); } },
+      { key: 'custom', rgb: '124,58,237', title: 'Un thème libre', sub: 'Rédigé par l’IA', icon: <Ico d={ICON.pen} />, go: () => setView('customSelection') },
+    ];
     return (
-      <section className={`pb-16 bg-slate-50 ${onBack ? 'pt-6 md:pt-16' : 'pt-24 md:pt-28 min-h-screen'}`}>
-        <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-8">
-          {onBack ? <BackButton onClick={onBack} className="md:hidden mb-5">Tableau de bord</BackButton> : <BackButton onClick={() => setView('hero')} className="mb-5" />}
-          <div className="bg-white rounded-3xl border border-gray-100 p-5 sm:p-8" style={{ boxShadow: '0 1px 2px rgba(15,16,32,0.04), 0 24px 48px -24px rgba(5,150,105,0.22)' }}>
-            <div className="mb-6">
-              <h2 className="font-jakarta text-[28px] md:text-[34px] font-black text-gray-900 tracking-tight leading-tight">Quelle &eacute;preuve veux-tu passer&nbsp;?</h2>
-              <p className="text-[15px] text-gray-500 mt-1.5">Chrono, sans correction pendant l&rsquo;&eacute;preuve, note &agrave; la fin.</p>
-            </div>
+      <section className={shell(onBack)}>
+        <div className="max-w-[760px] mx-auto px-4 sm:px-6 flex flex-col gap-4 md:pt-6">
+          {onBack ? <BackButton onClick={onBack} className="md:hidden self-start">Tableau de bord</BackButton> : <BackButton onClick={() => setView('hero')} className="self-start" />}
 
-            <Row big onClick={() => setView('mixedConfirm')} color="#059669"
-              icon={<path strokeLinecap="round" strokeLinejoin="round" d="M4.26 10.147a60.438 60.438 0 0 0-.491 6.347A48.62 48.62 0 0 1 12 20.904a48.62 48.62 0 0 1 8.232-4.41 60.46 60.46 0 0 0-.491-6.347m-15.482 0a50.636 50.636 0 0 0-2.658-.813A59.906 59.906 0 0 1 12 3.493a59.903 59.903 0 0 1 10.399 5.84c-.896.248-1.783.52-2.658.814m-15.482 0A50.717 50.717 0 0 1 12 13.489a50.702 50.702 0 0 1 7.74-3.342M6.75 15a.75.75 0 1 0 0-1.5.75.75 0 0 0 0 1.5Zm0 0v-3.675A55.378 55.378 0 0 1 12 8.443m-7.007 11.55A5.981 5.981 0 0 0 6.75 15.75v-1.5" />}
-              title="Examen complet"
-              badge={<>{' '}<span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-600 text-white uppercase tracking-wide">Concours</span>{!isPremiumPlus && <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-700 uppercase tracking-wide">Premium+</span>}</>}
-              desc="40 questions mélangées sur tout le tronc commun, en conditions proches du concours."
-              meta="40 questions · 60 min" />
+          <header className="rounded-[28px] sm:rounded-[32px] px-5 pt-7 pb-6 sm:px-9 sm:pt-10 sm:pb-9 flex flex-col gap-1.5" style={capsule(EXAM, 0.09)}>
+            <h1 className={H1}>Quelle &eacute;preuve veux-tu passer&nbsp;?</h1>
+            <p className="m-0 text-[15px] text-[#45454d]">Chrono, pas de correction pendant l&rsquo;&eacute;preuve, note &agrave; la fin.</p>
+          </header>
 
-            <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400 mt-6 mb-3">Ou une &eacute;preuve cibl&eacute;e</p>
-            <div className="flex flex-col gap-3">
-              <Row onClick={() => { setUeSubject(null); setView('ueSelection'); }} color="#4f46e5"
-                icon={<path strokeLinecap="round" strokeLinejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" />}
-                title="Une UE, au format de ta fac"
-                desc={`Durée et nombre de questions de ton concours, note sur 20 au barème ${bar.toLowerCase()}.`} />
-              <Row onClick={() => setView('fichesSelection')} color="#d97706"
-                icon={<path strokeLinecap="round" strokeLinejoin="round" d="M12 6.042A8.967 8.967 0 0 0 6 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 0 1 6 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 0 1 6-2.292c1.052 0 2.062.18 3 .512v14.25A8.987 8.987 0 0 0 18 18a8.967 8.967 0 0 0-6 2.292m0-14.25v14.25" />}
-                title="Une fiche"
-                desc={`Une épreuve générée depuis l’une des ${fichesCount} fiches.`}
-                meta="20 questions · 30 min" />
-              <Row onClick={() => setView('customSelection')} color="#7c3aed"
-                icon={<path strokeLinecap="round" strokeLinejoin="round" d="m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L10.582 16.07a4.5 4.5 0 0 1-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 0 1 1.13-1.897l8.932-8.931Zm0 0L19.5 7.125M18 14v4.75A2.25 2.25 0 0 1 15.75 21H5.25A2.25 2.25 0 0 1 3 18.75V8.25A2.25 2.25 0 0 1 5.25 6H10" />}
-                title="Un thème libre"
-                desc="Une matière ou un point précis, questions générées par l’IA."
-                meta="20 questions · 30 min" />
-            </div>
+          {/* Examen complet : l'épreuve phare */}
+          <button onClick={() => setView('mixedConfirm')} className="group w-full rounded-[24px] bg-white p-4 sm:p-5 flex items-center gap-4 text-left transition-transform hover:-translate-y-0.5" style={ring(0.08)}>
+            <span className="w-12 h-12 rounded-[15px] grid place-items-center shrink-0 text-white" style={{ background: `rgb(${EXAM})` }}><Ico d={ICON.cap} className="w-6 h-6" /></span>
+            <span className="flex-1 min-w-0">
+              <span className="flex items-center gap-2 flex-wrap">
+                <span className="font-jakarta text-[17px] sm:text-[18px] font-extrabold tracking-[-0.02em] leading-tight">Examen complet</span>
+                {!isPremiumPlus && <span className="h-6 px-2 rounded-full inline-flex items-center text-[10.5px] font-extrabold uppercase tracking-[0.04em] bg-amber-100 text-amber-800">Premium</span>}
+              </span>
+              <span className="block text-[13px] text-[#6b6b73] mt-0.5">40 questions &middot; 60 min &middot; tout le programme</span>
+            </span>
+            <span className="hidden sm:block shrink-0"><span className={`${BLACK} h-11 px-5`}>Commencer <ArrowR /></span></span>
+            <span className="sm:hidden w-10 h-10 rounded-full bg-[#141414] text-white grid place-items-center shrink-0"><ArrowR /></span>
+          </button>
+
+          <p className={`${KICK} px-1 mt-1 text-[#6b6b73]`}>Ou une &eacute;preuve cibl&eacute;e</p>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            {TILES.map(m => (
+              <button key={m.key} onClick={m.go} className="group rounded-[22px] bg-white p-4 flex flex-col items-start gap-3 text-left transition-transform hover:-translate-y-0.5" style={ring(0.08)}>
+                <span className="w-10 h-10 rounded-[13px] grid place-items-center shrink-0" style={{ background: `rgba(${m.rgb},.1)`, color: `rgb(${m.rgb})` }}>{m.icon}</span>
+                <span className="min-w-0">
+                  <span className="block font-jakarta text-[15.5px] font-extrabold tracking-[-0.015em] leading-tight">{m.title}</span>
+                  <span className="block text-[12.5px] text-[#8a8a93] mt-0.5 truncate">{m.sub}</span>
+                </span>
+              </button>
+            ))}
           </div>
         </div>
-        {showLoginModal && <LoginRequiredModal onClose={() => setShowLoginModal(false)} />}
-        {showUpgradeModal && <UpgradeModal requiredTier={upgradeTier} onClose={() => setShowUpgradeModal(false)} />}
+        {modals}
       </section>
     );
   }
 
-  // ===== CONFIRMATION DE L'EXAMEN COMPLET (page) =====
+  // ===== CONFIRMATION DE L'EXAMEN COMPLET =====
   if (view === 'mixedConfirm') {
-    const accent = '#059669';
-    const ACCENT = { indigo: '#4f46e5', primary: '#4f46e5', emerald: '#059669', violet: '#7c3aed', cyan: '#0891b2', amber: '#d97706', rose: '#e11d48', sky: '#0284c7', teal: '#0d9488', fuchsia: '#c026d3' };
     const facName = facById(getProfile(user).fac)?.name?.replace(/^Université (de |d’|d')?/i, '');
     return (
-      <section className={`pb-16 bg-slate-50 ${onBack ? 'pt-6 md:pt-16' : 'pt-24 md:pt-28 min-h-screen'}`}>
-        <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-8">
-          <BackButton onClick={() => setView('modeChoice')} className="mb-5" />
-          <div className="bg-white rounded-3xl border border-gray-100 p-5 sm:p-8" style={{ boxShadow: `0 1px 2px rgba(15,16,32,0.04), 0 24px 48px -24px ${accent}55` }}>
-            <div className="flex items-center gap-3.5 mb-6">
-              <span className="w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 text-white" style={{ background: accent, boxShadow: `0 4px 12px ${accent}55` }}>
-                <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M4.26 10.147a60.438 60.438 0 0 0-.491 6.347A48.62 48.62 0 0 1 12 20.904a48.62 48.62 0 0 1 8.232-4.41 60.46 60.46 0 0 0-.491-6.347m-15.482 0a50.636 50.636 0 0 0-2.658-.813A59.906 59.906 0 0 1 12 3.493a59.903 59.903 0 0 1 10.399 5.84c-.896.248-1.783.52-2.658.814m-15.482 0A50.717 50.717 0 0 1 12 13.489a50.702 50.702 0 0 1 7.74-3.342M6.75 15a.75.75 0 1 0 0-1.5.75.75 0 0 0 0 1.5Zm0 0v-3.675A55.378 55.378 0 0 1 12 8.443m-7.007 11.55A5.981 5.981 0 0 0 6.75 15.75v-1.5" /></svg>
-              </span>
-              <div className="min-w-0">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400">Conditions concours{!isPremiumPlus ? ' · Premium+' : ''}</p>
-                <p className="font-jakarta text-[24px] md:text-[28px] font-black text-gray-900 tracking-tight leading-tight">Examen complet</p>
+      <section className={shell(onBack)}>
+        <div className="max-w-[760px] mx-auto px-4 sm:px-6 flex flex-col gap-4">
+          <BackButton onClick={() => setView('modeChoice')} className="self-start" />
+          <header className="rounded-[28px] sm:rounded-[32px] px-5 py-6 sm:px-9 sm:py-8 flex flex-col gap-1.5" style={capsule(EXAM, 0.09)}>
+            <h1 className={H1}>Examen complet</h1>
+            <p className="m-0 text-[15px] text-[#45454d]">40 questions m&eacute;lang&eacute;es sur {prog.known && facName ? `le programme de ${facName}` : 'tout le tronc commun'}, comme le jour J.</p>
+          </header>
+          <div className="rounded-[28px] bg-white p-5 sm:p-7 flex flex-col gap-5" style={ring(0.08)}>
+            <Facts items={[['40', 'questions'], ['60 min', 'chrono'], ['À la fin', 'correction']]} />
+            <div>
+              <p className={`${KICK} text-[#8a8a93]`}>Mati&egrave;res tir&eacute;es</p>
+              <div className="flex flex-wrap gap-1.5 mt-2.5">
+                {prog.subjects.map(su => (
+                  <span key={su.id} className="h-8 px-3 rounded-full inline-flex items-center gap-1.5 text-[12.5px] font-bold text-[#2b2b31]" style={{ background: 'hsl(0 0% 96%)' }}>
+                    <span className="w-2 h-2 rounded-full" style={{ background: `rgb(${subjectById(su.id)?.rgb || '79,70,229'})` }} />{su.name}
+                  </span>
+                ))}
               </div>
             </div>
-
-            <p className="text-[14px] text-gray-600 leading-relaxed mb-5">40 questions m&eacute;lang&eacute;es sur {prog.known && facName ? `le programme de ${facName}` : 'tout le tronc commun'}, sans correction pendant l&rsquo;&eacute;preuve. Note &agrave; la fin, comme le jour J.</p>
-
-            <div className="grid grid-cols-3 gap-2.5 mb-6">
-              {[['40', 'questions'], ['60 min', 'chrono'], ['Fin', 'correction']].map(([big, small]) => (
-                <div key={small} className="rounded-2xl border border-gray-200 bg-slate-50 py-3.5 text-center">
-                  <span className="font-jakarta block text-xl font-black leading-none text-gray-900">{big}</span>
-                  <span className="block text-[11px] text-gray-400 mt-1.5">{small}</span>
-                </div>
-              ))}
-            </div>
-
-            <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400 mb-2.5">Mati&egrave;res tir&eacute;es</p>
-            <div className="flex flex-wrap gap-2 mb-6">
-              {prog.subjects.map(su => {
-                const col = ACCENT[su.color] || ACCENT.primary;
-                return <span key={su.id} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[12px] font-semibold text-gray-700 bg-white border border-gray-200"><span className="w-2 h-2 rounded-full" style={{ background: col }} />{su.name}</span>;
-              })}
-            </div>
-
-            <button onClick={() => launchExam({ type: 'mixed' })} className="w-full py-4 rounded-2xl font-bold text-white text-[15px] flex items-center justify-center gap-2 transition-all hover:opacity-90 hover:-translate-y-px" style={{ background: accent, boxShadow: `0 8px 20px -8px ${accent}99` }}>
-              Lancer l&rsquo;examen complet
-              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.4"><path strokeLinecap="round" strokeLinejoin="round" d="M13.5 4.5 21 12m0 0-7.5 7.5M21 12H3" /></svg>
-            </button>
-            <p className="text-xs text-gray-400 text-center mt-3">Pr&eacute;vois une heure au calme. Tu pourras quitter, mais l&rsquo;&eacute;preuve ne sera pas compt&eacute;e.</p>
+            <button onClick={() => launchExam({ type: 'mixed' })} className={`${BLACK} w-full`}>Lancer l&rsquo;examen complet <ArrowR /></button>
+            <p className="m-0 -mt-2 text-center text-[12.5px] text-[#8a8a93]">Pr&eacute;vois une heure au calme. Si tu quittes, l&rsquo;&eacute;preuve n&rsquo;est pas compt&eacute;e.</p>
           </div>
         </div>
-        {showLoginModal && <LoginRequiredModal onClose={() => setShowLoginModal(false)} />}
-        {showUpgradeModal && <UpgradeModal requiredTier={upgradeTier} onClose={() => setShowUpgradeModal(false)} />}
+        {modals}
       </section>
     );
   }
 
   // ===== ÉPREUVE PAR UE =====
   if (view === 'ueSelection') {
-    const prof = getProfile(user);
-    const bar = BAREMES.find(b => b.id === (prof.bareme || 'partiel')) || BAREMES[0];
-    const fac = facById(prof.fac);
-    const facName = fac?.name?.replace(/^Université (de |d’|d')?/i, '');
-    const ACCENT = { indigo: '#4f46e5', primary: '#4f46e5', emerald: '#059669', violet: '#7c3aed', cyan: '#0891b2', amber: '#d97706', rose: '#e11d48', sky: '#0284c7', teal: '#0d9488', fuchsia: '#c026d3' };
+    const bar = BAREMES.find(b => b.id === BAREME_COMMUN) || BAREMES[0];
     const chosen = ueSubject ? SUBJECTS.find(x => x.id === ueSubject) : null;
-    const facEx = ueSubject ? examFor(prof.fac, ueSubject) : null;
-    const pickSubject = (id) => { setUeSubject(id); const ex = examFor(prof.fac, id); setUeCount(ex?.questions || 30); setUeDuration(ex?.minutes || 45); };
-    const countOptions = [...new Set([20, 30, 40, 50, facEx?.questions].filter(Boolean))].sort((a, b) => a - b);
-    const durationOptions = [...new Set([30, 45, 60, 90, facEx?.minutes].filter(Boolean))].sort((a, b) => a - b);
-    const accent = chosen ? (ACCENT[chosen.color] || ACCENT.primary) : '#4f46e5';
-    const Tile = ({ active, onClick, big, small }) => (
-      <button onClick={onClick} className="rounded-2xl border py-3.5 text-center transition-all" style={{ borderColor: active ? accent : '#e5e7eb', background: active ? `${accent}14` : '#f8fafc', boxShadow: active ? `0 0 0 3px ${accent}26` : undefined }}>
-        <span className="font-jakarta block text-xl font-black leading-none" style={{ color: active ? accent : '#0f1020' }}>{big}</span>
-        <span className="block text-[11px] mt-1.5" style={{ color: active ? accent : '#9ca3af' }}>{small}</span>
-      </button>
-    );
+    const pickSubject = (id) => { setUeSubject(id); setUeCount(30); setUeDuration(45); };
+    const rgbOf = (id) => subjectById(id)?.rgb || '79,70,229';
 
+    if (!chosen) {
+      return (
+        <section className={shell(onBack)}>
+          <div className="max-w-[760px] mx-auto px-4 sm:px-6 flex flex-col gap-4">
+            <BackButton onClick={() => setView('modeChoice')} className="self-start" />
+            <header className="rounded-[28px] sm:rounded-[32px] px-5 py-6 sm:px-9 sm:py-8 flex flex-col gap-1.5" style={capsule('79,70,229', 0.09)}>
+              <h1 className={H1}>Une UE</h1>
+              <p className="m-0 text-[15px] text-[#45454d]">Format concours, note sur 20. Tu choisis ensuite la dur&eacute;e.</p>
+            </header>
+            <div className="rounded-[24px] bg-white p-1.5 grid grid-cols-1 sm:grid-cols-2" style={ring(0.08)}>
+              {[...prog.subjects, ...prog.others].map(sub => {
+                const rgb = rgbOf(sub.id);
+                return (
+                  <button key={sub.id} onClick={() => pickSubject(sub.id)} className={rowCls}>
+                    <span className="w-11 h-11 rounded-[14px] grid place-items-center shrink-0" style={{ background: `rgba(${rgb},.1)`, color: `rgb(${rgb})` }}><SubjectIcon subjectId={sub.id} className="w-5 h-5" /></span>
+                    <span className="flex-1 min-w-0">
+                      <span className="block font-jakarta text-[15.5px] font-extrabold tracking-[-0.015em] leading-snug truncate">{sub.name}</span>
+                      {sub.facLabel && sub.facLabel !== sub.name && <span className="block text-[12.5px] text-[#8a8a93] truncate">{sub.facLabel}</span>}
+                    </span>
+                    {arrow}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          {modals}
+        </section>
+      );
+    }
+
+    const rgb = rgbOf(chosen.id);
     return (
-      <section className={`pb-16 bg-slate-50 ${onBack ? 'pt-6 md:pt-16' : 'pt-24 md:pt-28 min-h-screen'}`}>
-        <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-8">
-          {chosen
-            ? <BackButton onClick={() => setUeSubject(null)} className="mb-5">Changer d&rsquo;UE</BackButton>
-            : <BackButton onClick={() => setView('modeChoice')} className="mb-5" />}
-
-          {!chosen ? (
-            /* Étape 1 : choisir l'UE, avec le format de la fac en regard */
-            <div className="bg-white rounded-3xl border border-gray-100 p-5 sm:p-8" style={{ boxShadow: '0 1px 2px rgba(15,16,32,0.04), 0 24px 48px -24px rgba(79,70,229,0.2)' }}>
-              <div className="mb-5">
-                <h2 className="font-jakarta text-[28px] md:text-[34px] font-black text-gray-900 tracking-tight leading-tight">Quelle UE&nbsp;?</h2>
-                <p className="text-[15px] text-gray-500 mt-1.5">{facName ? `Le format de ${facName} est pré-rempli, tu pourras l’ajuster.` : 'Tu choisiras ensuite le nombre de questions et la durée.'}</p>
-              </div>
-              <div className="rounded-2xl border border-gray-200 overflow-hidden">
-                {[...prog.subjects, ...prog.others].map((sub, i, arr) => {
-                  const ex = examFor(prof.fac, sub.id); const outside = prog.known && !prog.has(sub.id); const col = ACCENT[sub.color] || ACCENT.primary;
-                  const fmt = ex ? [ex.questions ? `${ex.questions} QCM` : null, ex.minutes ? fmtMinutes(ex.minutes) : null].filter(Boolean).join(' · ') : null;
-                  return (
-                    <button key={sub.id} onClick={() => pickSubject(sub.id)} className={`group w-full flex items-center gap-3.5 px-4 sm:px-5 py-3.5 text-left hover:bg-indigo-50/50 transition-colors ${i < arr.length - 1 ? 'border-b border-gray-100' : ''} ${outside ? 'opacity-60' : ''}`}>
-                      <span className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 text-white" style={{ background: col }}><SubjectIcon subjectId={sub.id} className="w-4 h-4" /></span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block text-[15px] font-bold text-gray-900 leading-tight">{sub.name}</span>
-                        {sub.facLabel && sub.facLabel !== sub.name ? <span className="block text-xs text-gray-400 truncate mt-0.5">{sub.facLabel}</span> : outside ? <span className="block text-xs text-gray-400 mt-0.5">hors programme de ta fac</span> : null}
-                      </span>
-                      <span className="text-right shrink-0 text-[12px] font-semibold text-gray-500 tabular-nums">{fmt || <span className="text-gray-300 font-medium">format libre</span>}</span>
-                      <svg className="w-4 h-4 text-gray-300 group-hover:text-indigo-500 shrink-0 transition-colors" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.2"><path strokeLinecap="round" strokeLinejoin="round" d="m8.25 4.5 7.5 7.5-7.5 7.5" /></svg>
-                    </button>
-                  );
-                })}
-              </div>
+      <section className={shell(onBack)}>
+        <div className="max-w-[760px] mx-auto px-4 sm:px-6 flex flex-col gap-4">
+          <BackButton onClick={() => setUeSubject(null)} className="self-start">Changer d&rsquo;UE</BackButton>
+          <header className="rounded-[28px] sm:rounded-[32px] px-5 py-6 sm:px-9 sm:py-8 flex items-center gap-4" style={capsule(rgb, 0.1)}>
+            <span className="w-14 h-14 rounded-[17px] grid place-items-center shrink-0 text-white" style={{ background: `rgb(${rgb})` }}><SubjectIcon subjectId={chosen.id} className="w-6 h-6" /></span>
+            <div className="min-w-0 flex flex-col gap-1">
+              <h1 className={H1}>{chosen.name}</h1>
+              <p className="m-0 text-[14.5px] text-[#45454d]">Note sur 20 au bar&egrave;me {bar.label.toLowerCase()}.</p>
             </div>
-          ) : (
-            /* Étape 2 : format pré-rempli, ajustable */
-            <div className="bg-white rounded-3xl border border-gray-100 p-5 sm:p-8" style={{ boxShadow: `0 1px 2px rgba(15,16,32,0.04), 0 24px 48px -24px ${accent}44` }}>
-              <div className="flex items-center gap-3.5 mb-7">
-                <span className="w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 text-white" style={{ background: accent, boxShadow: `0 4px 12px ${accent}55` }}><SubjectIcon subjectId={chosen.id} className="w-5 h-5" /></span>
-                <div className="min-w-0">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400">&Eacute;preuve par UE</p>
-                  <p className="font-jakarta text-[22px] md:text-[26px] font-black text-gray-900 tracking-tight leading-tight truncate">{chosen.name}</p>
-                </div>
-              </div>
-
-              <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400 mb-3">Questions</p>
-              <div className="grid grid-cols-4 sm:grid-cols-5 gap-2.5 mb-6">
-                {countOptions.map(n => <Tile key={n} active={ueCount === n} onClick={() => setUeCount(n)} big={n} small={facEx?.questions === n ? 'ta fac' : 'QCM'} />)}
-              </div>
-              <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400 mb-3">Dur&eacute;e</p>
-              <div className="grid grid-cols-4 sm:grid-cols-5 gap-2.5 mb-6">
-                {durationOptions.map(n => <Tile key={n} active={ueDuration === n} onClick={() => setUeDuration(n)} big={fmtMinutes(n)} small={facEx?.minutes === n ? 'ta fac' : ' '} />)}
-              </div>
-
-              <div className="rounded-2xl bg-slate-50 border border-gray-200 px-4 py-3 text-[12.5px] text-gray-600 leading-snug mb-5">
-                {facEx
-                  ? <><strong className="text-gray-900">Format {facName}</strong> d&rsquo;apr&egrave;s les MCC{facEx.format === 'qru' ? ', réponse unique' : facEx.format?.includes('qr') ? ', partie rédactionnelle non simulée' : ''}. </>
-                  : fac ? <>Format de cette UE non publi&eacute; &agrave; {facName}, r&egrave;gle-le d&rsquo;apr&egrave;s ton intranet. </> : null}
-                Note sur 20 au bar&egrave;me <strong className="text-gray-900">{bar.label.toLowerCase()}</strong>.
-              </div>
-
-              <button onClick={() => launchExam({ type: 'ue', subject: chosen.id, subjectName: chosen.name, title: chosen.name, count: ueCount, duration: ueDuration })} className="w-full py-4 rounded-2xl font-bold text-white text-[15px] flex items-center justify-center gap-2 transition-all hover:opacity-90 hover:-translate-y-px" style={{ background: accent, boxShadow: `0 8px 20px -8px ${accent}99` }}>
-                Lancer l&rsquo;&eacute;preuve · {ueCount} questions · {fmtMinutes(ueDuration)}
-                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.4"><path strokeLinecap="round" strokeLinejoin="round" d="M13.5 4.5 21 12m0 0-7.5 7.5M21 12H3" /></svg>
-              </button>
+          </header>
+          <div className="rounded-[28px] bg-white p-5 sm:p-7 flex flex-col gap-5" style={ring(0.08)}>
+            <div>
+              <p className={KICK} style={{ color: `rgb(${rgb})` }}>Questions</p>
+              <div className="grid grid-cols-4 gap-2 mt-2.5">{[20, 30, 40, 50].map(n => <Choice key={n} active={ueCount === n} onClick={() => setUeCount(n)} big={n} small="QCM" />)}</div>
             </div>
-          )}
+            <div>
+              <p className={KICK} style={{ color: `rgb(${rgb})` }}>Dur&eacute;e</p>
+              <div className="grid grid-cols-4 gap-2 mt-2.5">{[30, 45, 60, 90].map(n => <Choice key={n} active={ueDuration === n} onClick={() => setUeDuration(n)} big={fmtMinutes(n)} />)}</div>
+            </div>
+            <button onClick={() => launchExam({ type: 'ue', subject: chosen.id, subjectName: chosen.name, title: chosen.name, count: ueCount, duration: ueDuration })} className={`${BLACK} w-full`}>
+              Lancer &middot; {ueCount} QCM &middot; {fmtMinutes(ueDuration)} <ArrowR />
+            </button>
+          </div>
         </div>
-        {showLoginModal && <LoginRequiredModal onClose={() => setShowLoginModal(false)} />}
-        {showUpgradeModal && <UpgradeModal requiredTier={upgradeTier} onClose={() => setShowUpgradeModal(false)} />}
+        {modals}
       </section>
     );
   }
 
-  // ===== FICHES SELECTION VIEW =====
+  // ===== UNE FICHE : matières → fiches, ou recherche directe =====
   if (view === 'fichesSelection') {
     const filteredFiches = getFilteredFiches();
     const orderedSubjects = [...prog.subjects, ...prog.others];
     const countOf = (id) => FICHES_DATA.filter(f => f.subject === id).length;
-    const stroke = (fluo, strong) => `linear-gradient(104deg, ${fluo}00 0.9%, ${fluo}${strong ? 'e6' : '99'} 2.4%, ${fluo}${strong ? 'bf' : '73'} 5.8%, ${fluo}${strong ? '66' : '26'} 93%, ${fluo}${strong ? 'cc' : '8c'} 96%, ${fluo}00 98%)`;
-    const renderCard = (f) => {
-      const sub = SUBJECTS.find(s => s.id === f.subject);
-      const fluo = FLUO_HEX[sub?.color] || FLUO_HEX.primary;
-      return (
-        <div key={f.id} role="button" tabIndex={0} onClick={() => selectFiche(f.id)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectFiche(f.id); } }}
-          className="exam-fiche-mini group"
-          style={{ position: 'relative', backgroundColor: '#fff', borderRadius: 14, border: '1px solid #e5e7f0', cursor: 'pointer', padding: '14px 16px 12px 22px', display: 'flex', flexDirection: 'column', gap: 6, transition: 'transform .18s, box-shadow .18s', boxShadow: '0 2px 6px rgba(15,16,32,0.04)', backgroundImage: 'repeating-linear-gradient(transparent 0, transparent 21px, #eef0f4 21px, #eef0f4 22px)', backgroundPosition: '0 10px' }}>
-          <span aria-hidden="true" style={{ position: 'absolute', left: 12, top: 0, bottom: 0, width: 1.5, background: '#f6cfcf', borderRadius: 1 }} />
-          <h4 style={{ fontSize: 14, fontWeight: 700, color: '#0f1020', lineHeight: '22px', margin: 0 }} className="group-hover:text-indigo-800 transition-colors">
-            <span style={{ backgroundImage: stroke(fluo, false), backgroundSize: '100% 66%', backgroundRepeat: 'no-repeat', backgroundPosition: '0 65%', padding: '0 4px', margin: '0 -4px', borderRadius: 3, boxDecorationBreak: 'clone', WebkitBoxDecorationBreak: 'clone' }}>{f.title}</span>
-          </h4>
-          <p style={{ fontSize: 12.5, color: '#5f6280', lineHeight: '22px', margin: 0, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{f.summary}</p>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 2, fontSize: 11.5, lineHeight: '22px' }}>
-            <span style={{ fontWeight: 700, color: '#4f46e5', whiteSpace: 'nowrap' }}>Passer l&rsquo;&eacute;preuve &rarr;</span>
-            <span style={{ color: '#9ca3af', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{sub?.name}</span>
-          </div>
-        </div>
-      );
-    };
-    const groups = (subjectFilter === 'all' && !searchQuery)
-      ? orderedSubjects.map(s => ({ s, items: filteredFiches.filter(f => f.subject === s.id) })).filter(g => g.items.length > 0)
-      : null;
+    const rgbOf = (id) => subjectById(id)?.rgb || '79,70,229';
+    const nameOf = (id) => SUBJECTS.find(s => s.id === id)?.name || '';
+    const sel = subjectFilter !== 'all' ? (orderedSubjects.find(s => s.id === subjectFilter) || { id: subjectFilter, name: nameOf(subjectFilter) }) : null;
+    const rgb = sel ? rgbOf(sel.id) : '5,150,105';
+    const back = () => { if (sel) { setSubjectFilter('all'); setSearchQuery(''); } else setView('modeChoice'); };
+    const searching = !!searchQuery.trim();
     return (
-      <section className={`pb-16 bg-slate-50 ${onBack ? 'pt-6 md:pt-16' : 'pt-24 md:pt-28 min-h-screen'}`}>
-        <style>{`.exam-fiche-mini:hover { transform: translateY(-3px) rotate(-0.6deg); box-shadow: 0 14px 28px -14px rgba(15,16,32,0.25); }`}</style>
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
-          <BackButton onClick={() => setView('modeChoice')} className="mb-5" />
-          <div className="mb-6">
-            <h2 className="font-jakarta text-[28px] md:text-[34px] font-black text-gray-900 tracking-tight leading-tight">Choisis une fiche</h2>
-            <p className="text-[15px] text-gray-500 mt-1.5">&Eacute;preuve de <strong className="text-gray-800">20 questions en 30 minutes</strong> sur le contenu de la fiche, correction &agrave; la fin.</p>
-          </div>
-
-          {/* Recherche */}
-          <div className="flex items-center gap-3 rounded-2xl border border-gray-200 bg-white pl-5 pr-4 py-2.5 shadow-[0_1px_2px_rgba(15,16,32,0.04)] focus-within:border-indigo-400 focus-within:shadow-[0_0_0_4px_rgba(79,70,229,0.12)] transition-all mb-4">
-            <svg className="w-5 h-5 text-indigo-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z" /></svg>
-            <input type="text" placeholder="Rechercher une fiche…" className="flex-1 min-w-0 text-[15px] text-gray-800 placeholder-gray-400 outline-none bg-transparent py-1.5" value={searchQuery} onChange={e => setSearchQuery(e.target.value)} />
-            {searchQuery && <button onClick={() => setSearchQuery('')} className="text-xs font-semibold text-gray-400 hover:text-gray-700">Effacer</button>}
-          </div>
-
-          {/* Filtres à trait de fluo */}
-          <div className="flex flex-wrap gap-2 mb-7">
-            {(() => { const isSel = subjectFilter === 'all'; return (
-              <button onClick={() => setSubjectFilter('all')} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '6px 12px', borderRadius: 8, fontSize: 12.5, fontWeight: 700, cursor: 'pointer', border: `1px solid ${isSel ? '#0f1020' : '#e5e7f0'}`, background: isSel ? '#0f1020' : '#fff', color: isSel ? '#fff' : '#2a2c44' }} className="transition-colors hover:border-gray-400">
-                Toutes <span style={{ fontSize: 11, fontWeight: 600, opacity: 0.7 }}>{fichesCount}</span>
-              </button>
-            ); })()}
-            {orderedSubjects.map(s => {
-              const fluo = FLUO_HEX[s.color] || FLUO_HEX.primary; const isSel = subjectFilter === s.id; const outside = prog.known && !prog.has(s.id);
-              return (
-                <button key={s.id} onClick={() => setSubjectFilter(s.id)} title={outside ? 'Hors programme de ta fac' : (s.facLabel || undefined)} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '6px 12px', borderRadius: 8, fontSize: 12.5, fontWeight: 700, cursor: 'pointer', border: `1px solid ${isSel ? '#c9cbe0' : '#e5e7f0'}`, background: '#fff', color: '#0f1020', boxShadow: isSel ? '0 0 0 2px #eef0f7' : 'none', opacity: outside ? 0.6 : 1 }} className="transition-colors hover:border-gray-400">
-                  <span style={{ backgroundImage: stroke(fluo, isSel), backgroundSize: '100% 62%', backgroundRepeat: 'no-repeat', backgroundPosition: '0 70%', padding: '0 4px', margin: '0 -4px', borderRadius: 2 }}>{s.name}</span>
-                  <span style={{ fontSize: 11, fontWeight: 600, color: '#8a8ea8' }}>{countOf(s.id)}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Fiches */}
-          {filteredFiches.length === 0 ? (
-            <div style={{ textAlign: 'center', padding: '48px 24px', color: '#5f6280' }}>
-              <p style={{ fontSize: 15, fontWeight: 600, marginBottom: 6 }}>Aucune fiche trouv&eacute;e</p>
-              <p style={{ fontSize: 13 }}>Essaie un autre terme ou change de mati&egrave;re.</p>
+      <section className={shell(onBack)}>
+        <div className="max-w-[760px] mx-auto px-4 sm:px-6 flex flex-col gap-4">
+          <BackButton onClick={back} className="self-start">{sel ? 'Toutes les matières' : 'Retour'}</BackButton>
+          <header className="rounded-[28px] sm:rounded-[32px] px-5 pt-6 pb-6 sm:px-9 sm:pt-8 sm:pb-8 flex flex-col gap-5" style={capsule(rgb, 0.09)}>
+            <div className="flex flex-col gap-1.5">
+              <h1 className={H1}>{sel ? sel.name : 'Une fiche'}</h1>
+              <p className="m-0 text-[15px] text-[#45454d]">20 questions en 30 min, sur le contenu de la fiche.</p>
             </div>
-          ) : groups ? (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 26 }}>
-              {groups.map(({ s, items }) => {
-                const colors = getColors(s.color); const outside = prog.known && !prog.has(s.id);
-                return (
-                  <div key={s.id}>
-                    <div className="flex items-center gap-2.5 mb-3 flex-wrap">
-                      <span className={`w-7 h-7 rounded-lg ${colors.bg} ${colors.border} border flex items-center justify-center shrink-0`}>
-                        <SubjectIcon subjectId={s.id} className={`w-4 h-4 ${colors.icon}`} />
+            {searchBox({ value: searchQuery, onChange: setSearchQuery, placeholder: sel ? `Rechercher en ${sel.name}…` : 'Rechercher une fiche…', rgb })}
+          </header>
+
+          {searching || sel ? (
+            filteredFiches.length === 0 ? (
+              <div className="rounded-[24px] bg-white px-6 py-10 text-center" style={ring(0.08)}>
+                <p className="m-0 font-jakarta text-[16px] font-extrabold">Aucune fiche trouv&eacute;e</p>
+                <p className="m-0 mt-1 text-[13.5px] text-[#6b6b73]">Essaie un autre terme{sel ? ' ou une autre matière' : ''}.</p>
+              </div>
+            ) : (
+              <div className="flex flex-col gap-2">
+                {searching && <p className="m-0 px-1 text-[12.5px] font-semibold text-[#8a8a93]">{filteredFiches.length} fiche{filteredFiches.length > 1 ? 's' : ''}</p>}
+                <div className="rounded-[24px] bg-white p-1.5 flex flex-col" style={ring(0.08)}>
+                  {filteredFiches.map(f => (
+                    <button key={f.id} onClick={() => selectFiche(f.id)} className={rowCls}>
+                      <span className="w-1.5 self-stretch rounded-full shrink-0 my-1" style={{ background: `rgb(${rgbOf(f.subject)})`, opacity: 0.55 }} />
+                      <span className="flex-1 min-w-0">
+                        <span className="block text-[14.5px] font-bold leading-snug line-clamp-2 sm:truncate">{f.title}</span>
+                        <span className="block text-[12.5px] text-[#8a8a93] truncate">{sel ? f.summary : nameOf(f.subject)}</span>
                       </span>
-                      <h3 className="font-jakarta text-[15px] font-extrabold text-gray-900">{s.name}</h3>
-                      {s.facLabel && s.facLabel !== s.name && <span className="hidden sm:inline text-[11px] font-semibold text-indigo-600 bg-indigo-50 rounded-full px-2 py-0.5">{s.facLabel}</span>}
-                      {outside && <span className="text-[11px] font-semibold text-gray-400 bg-gray-100 rounded-full px-2 py-0.5">hors programme de ta fac</span>}
-                      <span className="text-xs text-gray-400">{items.length} fiche{items.length > 1 ? 's' : ''}</span>
-                    </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))', gap: 12 }}>{items.map(renderCard)}</div>
-                  </div>
+                      {arrow}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )
+          ) : (
+            <div className="rounded-[24px] bg-white p-1.5 grid grid-cols-1 sm:grid-cols-2" style={ring(0.08)}>
+              {orderedSubjects.map(s => {
+                const n = countOf(s.id); if (!n) return null; const c = rgbOf(s.id); const outside = prog.known && !prog.has(s.id);
+                return (
+                  <button key={s.id} onClick={() => setSubjectFilter(s.id)} className={rowCls} style={outside ? { opacity: 0.65 } : undefined}>
+                    <span className="w-11 h-11 rounded-[14px] grid place-items-center shrink-0" style={{ background: `rgba(${c},.1)`, color: `rgb(${c})` }}><SubjectIcon subjectId={s.id} className="w-5 h-5" /></span>
+                    <span className="flex-1 min-w-0">
+                      <span className="block font-jakarta text-[15.5px] font-extrabold tracking-[-0.015em] leading-snug truncate">{s.name}</span>
+                      <span className="block text-[12.5px] text-[#8a8a93]">{n} fiche{n > 1 ? 's' : ''}{outside ? ' · hors programme' : ''}</span>
+                    </span>
+                    {arrow}
+                  </button>
                 );
               })}
             </div>
-          ) : (
-            <>
-              <p className="text-xs text-gray-400 font-medium mb-3">{filteredFiches.length} fiche{filteredFiches.length > 1 ? 's' : ''} sur {fichesCount}</p>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))', gap: 12 }}>{filteredFiches.map(renderCard)}</div>
-            </>
           )}
         </div>
-        {showLoginModal && <LoginRequiredModal onClose={() => setShowLoginModal(false)} />}
-        {showUpgradeModal && <UpgradeModal requiredTier={upgradeTier} onClose={() => setShowUpgradeModal(false)} />}
+        {modals}
       </section>
     );
   }
 
-  // ===== CONFIRMATION D'UNE FICHE (page, remplace l'ancienne modale) =====
+  // ===== CONFIRMATION D'UNE FICHE =====
   if (view === 'ficheConfirm') {
     if (!pendingFiche) { setView('fichesSelection'); return null; }
     const { fiche, subject } = pendingFiche;
-    const ACCENT = { indigo: '#4f46e5', primary: '#4f46e5', emerald: '#059669', violet: '#7c3aed', cyan: '#0891b2', amber: '#d97706', rose: '#e11d48', sky: '#0284c7', teal: '#0d9488', fuchsia: '#c026d3' };
-    const accent = ACCENT[subject?.color] || ACCENT.primary;
-    const fluo = FLUO_HEX[subject?.color] || FLUO_HEX.primary;
+    const rgb = subjectById(subject?.id)?.rgb || '79,70,229';
     const back = () => { setPendingFiche(null); setView('fichesSelection'); };
     return (
-      <section className={`pb-16 bg-slate-50 ${onBack ? 'pt-6 md:pt-16' : 'pt-24 md:pt-28 min-h-screen'}`}>
-        <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-8">
-          <BackButton onClick={back} className="mb-5">Changer de fiche</BackButton>
-          <div className="bg-white rounded-3xl border border-gray-100 p-5 sm:p-8" style={{ boxShadow: `0 1px 2px rgba(15,16,32,0.04), 0 24px 48px -24px ${accent}44` }}>
-            <div className="flex items-center gap-3.5 mb-6">
-              <span className="w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 text-white" style={{ background: accent, boxShadow: `0 4px 12px ${accent}55` }}><SubjectIcon subjectId={subject?.id} className="w-5 h-5" /></span>
-              <div className="min-w-0">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400">&Eacute;preuve sur une fiche · {subject?.name}</p>
-                <p className="font-jakarta text-[22px] md:text-[26px] font-black text-gray-900 tracking-tight leading-tight">
-                  <span style={{ backgroundImage: `linear-gradient(104deg, ${fluo}00 0.9%, ${fluo}a6 2.4%, ${fluo}73 5.8%, ${fluo}26 93%, ${fluo}8c 96%, ${fluo}00 98%)`, backgroundSize: '100% 60%', backgroundRepeat: 'no-repeat', backgroundPosition: '0 70%', padding: '0 4px', margin: '0 -4px', borderRadius: 3, boxDecorationBreak: 'clone', WebkitBoxDecorationBreak: 'clone' }}>{fiche.title}</span>
-                </p>
-              </div>
-            </div>
-
-            {fiche.summary && <p className="text-[14px] text-gray-600 leading-relaxed mb-6">{fiche.summary}</p>}
-
-            <div className="grid grid-cols-3 gap-2.5 mb-6">
-              {[['20', 'questions'], ['30 min', 'chrono'], ['Fin', 'correction']].map(([big, small]) => (
-                <div key={small} className="rounded-2xl border border-gray-200 bg-slate-50 py-3.5 text-center">
-                  <span className="font-jakarta block text-xl font-black leading-none text-gray-900">{big}</span>
-                  <span className="block text-[11px] text-gray-400 mt-1.5">{small}</span>
-                </div>
-              ))}
-            </div>
-
-            <button onClick={confirmFicheStart} className="w-full py-4 rounded-2xl font-bold text-white text-[15px] flex items-center justify-center gap-2 transition-all hover:opacity-90 hover:-translate-y-px" style={{ background: accent, boxShadow: `0 8px 20px -8px ${accent}99` }}>
-              Lancer l&rsquo;&eacute;preuve
-              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.4"><path strokeLinecap="round" strokeLinejoin="round" d="M13.5 4.5 21 12m0 0-7.5 7.5M21 12H3" /></svg>
-            </button>
-            <p className="text-xs text-gray-400 text-center mt-3">Les questions sont g&eacute;n&eacute;r&eacute;es depuis le contenu de la fiche. Pas de correction avant la fin.</p>
+      <section className={shell(onBack)}>
+        <div className="max-w-[760px] mx-auto px-4 sm:px-6 flex flex-col gap-4">
+          <BackButton onClick={back} className="self-start">Changer de fiche</BackButton>
+          <header className="rounded-[28px] sm:rounded-[32px] px-5 py-6 sm:px-9 sm:py-8 flex flex-col gap-2" style={capsule(rgb, 0.1)}>
+            <p className={KICK} style={{ color: `rgb(${rgb})` }}>Fiche &middot; {subject?.name}</p>
+            <h1 className={H1}>{fiche.title}</h1>
+            {fiche.summary && <p className="m-0 text-[14.5px] text-[#45454d] leading-relaxed">{fiche.summary}</p>}
+          </header>
+          <div className="rounded-[28px] bg-white p-5 sm:p-7 flex flex-col gap-5" style={ring(0.08)}>
+            <Facts items={[['20', 'questions'], ['30 min', 'chrono'], ['À la fin', 'correction']]} />
+            <button onClick={confirmFicheStart} className={`${BLACK} w-full`}>Lancer l&rsquo;&eacute;preuve <ArrowR /></button>
           </div>
         </div>
-        {showLoginModal && <LoginRequiredModal onClose={() => setShowLoginModal(false)} />}
-        {showUpgradeModal && <UpgradeModal requiredTier={upgradeTier} onClose={() => setShowUpgradeModal(false)} />}
+        {modals}
       </section>
     );
   }
 
+  // ===== UN THÈME LIBRE =====
   if (view === 'customSelection') {
     const t = customTopic.trim();
     const go = (topic) => { const v = (topic || '').trim(); if (!v) return; setCustomTopic(''); launchExam({ type: 'custom', subject: null, subjectName: v, title: v }); };
-    const EXAMPLES = ['Cycle de Krebs', 'Ostéologie du membre supérieur', 'Loi normale', 'Potentiel d’action', 'Pharmacocinétique', 'Liaisons chimiques'];
+    const EXAMPLES = ['Cycle de Krebs', 'Loi normale', 'Pharmacocinétique', 'Liaisons chimiques'];
+    const rgb = '124,58,237';
     return (
-      <section className={`pb-16 bg-slate-50 ${onBack ? 'pt-6 md:pt-16' : 'pt-24 md:pt-28 min-h-screen'}`}>
-        <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-8">
-          <BackButton onClick={() => setView('modeChoice')} className="mb-5" />
-          <div className="bg-white rounded-3xl border border-gray-100 p-5 sm:p-8" style={{ boxShadow: '0 1px 2px rgba(15,16,32,0.04), 0 24px 48px -24px rgba(124,58,237,0.28)' }}>
-            <div className="flex items-center gap-3.5 mb-6">
-              <span className="w-12 h-12 rounded-2xl bg-violet-600 text-white flex items-center justify-center shrink-0" style={{ boxShadow: '0 4px 12px rgba(124,58,237,0.35)' }}>
-                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L10.582 16.07a4.5 4.5 0 0 1-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 0 1 1.13-1.897l8.932-8.931Zm0 0L19.5 7.125M18 14v4.75A2.25 2.25 0 0 1 15.75 21H5.25A2.25 2.25 0 0 1 3 18.75V8.25A2.25 2.25 0 0 1 5.25 6H10" /></svg>
-              </span>
-              <div>
-                <h2 className="font-jakarta text-[24px] md:text-[28px] font-black text-gray-900 tracking-tight leading-tight">Un th&egrave;me libre</h2>
-                <p className="text-[14px] text-gray-500 mt-0.5">&Eacute;preuve de <strong className="text-gray-800">20 questions en 30 minutes</strong>, correction &agrave; la fin.</p>
-              </div>
+      <section className={shell(onBack)}>
+        <div className="max-w-[760px] mx-auto px-4 sm:px-6 flex flex-col gap-4">
+          <BackButton onClick={() => setView('modeChoice')} className="self-start" />
+          <header className="rounded-[28px] sm:rounded-[32px] px-5 pt-6 pb-6 sm:px-9 sm:pt-8 sm:pb-8 flex flex-col gap-5" style={capsule(rgb, 0.09)}>
+            <div className="flex flex-col gap-1.5">
+              <h1 className={H1}>Un th&egrave;me libre</h1>
+              <p className="m-0 text-[15px] text-[#45454d]">20 questions en 30 min. Une notion pr&eacute;cise donne de meilleures questions.</p>
             </div>
-
-            <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-400 mb-2">Ton sujet</label>
-            <div className="flex items-center gap-3 rounded-2xl border border-gray-200 bg-slate-50 pl-5 pr-2.5 py-2.5 focus-within:bg-white focus-within:border-violet-400 focus-within:shadow-[0_0_0_4px_rgba(124,58,237,0.12)] transition-all">
-              <input
-                type="text"
-                autoFocus
-                value={customTopic}
-                onChange={e => setCustomTopic(e.target.value)}
-                onKeyDown={e => { if (e.key === 'Enter') go(customTopic); }}
-                placeholder="Ex. « Cycle de Krebs », « Loi normale »…"
-                className="flex-1 min-w-0 text-[16px] text-gray-800 placeholder-gray-400 outline-none bg-transparent py-2"
-              />
-              {t && <button onClick={() => go(customTopic)} className="h-10 px-5 shrink-0 rounded-xl bg-violet-600 text-white text-sm font-bold hover:bg-violet-700 transition-colors">Lancer</button>}
+            <div className="flex items-center gap-3 rounded-[22px] bg-white pl-5 pr-2 h-[62px] transition-shadow focus-within:shadow-[inset_0_0_0_2px_rgba(124,58,237,.55),0_0_0_5px_rgba(124,58,237,.10)]" style={ring(0.1)}>
+              <Spark className="w-5 h-5 text-[#7c3aed] shrink-0" />
+              <input type="text" autoFocus value={customTopic} onChange={e => setCustomTopic(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') go(customTopic); }}
+                placeholder="Ex. « Potentiel d’action »" aria-label="Ton sujet" className="flex-1 min-w-0 text-[16px] placeholder-[#9a9aa3] outline-none bg-transparent" />
+              {t && <button onClick={() => go(customTopic)} className={`${BLACK} h-11 px-5 shrink-0`}>Lancer <ArrowR /></button>}
             </div>
-
-            <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400 mt-6 mb-2.5">Ou pars d&rsquo;un exemple</p>
-            <div className="flex flex-wrap gap-2">
+          </header>
+          {!t && (
+            <div className="flex flex-wrap items-center gap-1.5 px-1">
+              <span className="text-[12.5px] font-semibold text-[#8a8a93] mr-1">Id&eacute;es&nbsp;:</span>
               {EXAMPLES.map(ex => (
-                <button key={ex} onClick={() => go(ex)} className="px-3.5 py-2 rounded-xl border border-gray-200 bg-white text-[13px] font-semibold text-gray-700 hover:border-violet-300 hover:bg-violet-50 hover:text-violet-700 transition-colors">{ex}</button>
+                <button key={ex} onClick={() => go(ex)} className="h-9 px-3.5 rounded-full bg-white text-[12.5px] font-bold text-[#2b2b31] transition-colors hover:text-white hover:bg-[#141414]" style={ring(0.08)}>{ex}</button>
               ))}
             </div>
-
-            <p className="text-xs text-gray-400 mt-6">Sois pr&eacute;cis : un chapitre ou une notion donne de meilleures questions qu&rsquo;une mati&egrave;re enti&egrave;re. L&rsquo;&eacute;preuve d&eacute;marre d&egrave;s que tu valides.</p>
-          </div>
+          )}
         </div>
-        {showLoginModal && <LoginRequiredModal onClose={() => setShowLoginModal(false)} />}
-        {showUpgradeModal && <UpgradeModal requiredTier={upgradeTier} onClose={() => setShowUpgradeModal(false)} />}
+        {modals}
       </section>
     );
   }
 
+  // ===== MES COURS : un ou plusieurs cours, questions mélangées =====
+  if (view === 'coursSelection') {
+    const list = myCours || [];
+    const cq = norm(coursQuery.trim());
+    const shown = list.filter(c => !cq || norm(c.title).includes(cq) || norm(subjectById(c.subject)?.name).includes(cq));
+    const sel = coursSel.filter(id => list.some(c => c.id === id));
+    const toggle = (id) => { setCoursError(null); setCoursSel(s => (s.includes(id) ? s.filter(x => x !== id) : [...s, id])); };
+    // Un cours court ne porte pas beaucoup de questions (≈ 1 pour 180 caractères, comme côté serveur).
+    const capOf = (c) => (Number.isFinite(c?.chars) ? Math.max(3, Math.round(c.chars / 180)) : Infinity);
+    const cap = sel.reduce((t, id) => t + capOf(list.find(c => c.id === id)), 0);
+    const expected = Math.min(coursCount, cap);
+    const dur = Math.max(5, Math.round(expected * 1.5));
+    const launch = () => {
+      if (!sel.length) return;
+      const picked = sel.map(id => list.find(c => c.id === id));
+      const subs = [...new Set(picked.map(c => c.subject).filter(Boolean))];
+      const name = picked.length === 1 ? picked[0].title : `${picked.length} cours mélangés`;
+      launchExam({ type: 'cours', ids: sel, titles: picked.map(c => c.title), subjects: picked.map(c => c.subject || null), subject: subs.length === 1 ? subs[0] : null, subjectName: name, title: name, count: expected, duration: dur });
+    };
+    return (
+      <section className={shell(onBack)}>
+        <div className="max-w-[760px] mx-auto px-4 sm:px-6 flex flex-col gap-4">
+          <BackButton onClick={() => setView('modeChoice')} className="self-start" />
+          <header className="rounded-[28px] sm:rounded-[32px] px-5 pt-6 pb-6 sm:px-9 sm:pt-8 sm:pb-8 flex flex-col gap-5" style={capsule(COURS, 0.09)}>
+            <div className="flex flex-col gap-1.5">
+              <h1 className={H1}>Mes cours</h1>
+              <p className="m-0 text-[15px] text-[#45454d]">Coche un ou plusieurs cours&nbsp;: les questions sont m&eacute;lang&eacute;es, comme le jour J.</p>
+            </div>
+            {list.length > 0 && searchBox({ value: coursQuery, onChange: setCoursQuery, placeholder: 'Rechercher un cours ou une matière…', rgb: COURS, onEnter: () => { if (shown.length === 1) toggle(shown[0].id); } })}
+          </header>
+
+          {coursError && (
+            <div className="rounded-[20px] px-4 py-3 text-[13.5px] text-red-700" style={{ background: 'rgba(220,38,38,.07)', boxShadow: 'inset 0 0 0 1px rgba(220,38,38,.2)' }}>{coursError}</div>
+          )}
+
+          {myCours === null ? (
+            <div className="flex flex-col gap-2.5 animate-pulse">{[0, 1, 2].map(i => <div key={i} className="h-[72px] rounded-[22px] bg-white" style={ring(0.06)} />)}</div>
+          ) : !list.length ? (
+            <div className="rounded-[24px] bg-white px-6 py-8 flex flex-col items-center text-center gap-3" style={ring(0.08)}>
+              <span className="w-12 h-12 rounded-[15px] grid place-items-center" style={{ background: `rgba(${COURS},.1)`, color: `rgb(${COURS})` }}><CoursIcon className="w-6 h-6" /></span>
+              <div>
+                <p className="m-0 font-jakarta text-[17px] font-extrabold">Aucun cours import&eacute;</p>
+                <p className="m-0 mt-1 text-[13.5px] text-[#6b6b73]">Importe un cours de ta fac (PDF ou photos)&nbsp;: Pico en tire une &eacute;preuve sur mesure.</p>
+              </div>
+              {onOpenMesCours && <button onClick={onOpenMesCours} className={`${BLACK} h-11 px-5`}>Importer un cours <ArrowR /></button>}
+            </div>
+          ) : (
+            <div className="rounded-[24px] bg-white p-1.5 flex flex-col" style={ring(0.08)}>
+              {cq && !shown.length && <p className="m-0 px-4 py-5 text-[14px] text-[#6b6b73]">Aucun cours ne correspond &agrave; «&nbsp;{coursQuery.trim()}&nbsp;».</p>}
+              {shown.map(c => {
+                const su = subjectById(c.subject); const rgb = su?.rgb || COURS; const on = sel.includes(c.id);
+                return (
+                  <button key={c.id} onClick={() => toggle(c.id)} aria-pressed={on} className="w-full flex items-center gap-3.5 px-3 py-3 rounded-[18px] text-left transition-colors hover:bg-[hsl(0_0%_97%)]" style={on ? { background: `rgba(${COURS},.07)` } : undefined}>
+                    <span className="w-11 h-11 rounded-[14px] grid place-items-center shrink-0" style={{ background: `rgba(${rgb},.1)`, color: `rgb(${rgb})` }}>{su ? <SubjectLogo id={su.id} size={20} /> : <CoursIcon className="w-5 h-5" />}</span>
+                    <span className="flex-1 min-w-0">
+                      <span className="block font-jakarta text-[15.5px] font-extrabold tracking-[-0.015em] leading-snug truncate">{c.title}</span>
+                      <span className="block text-[12.5px] text-[#8a8a93] truncate">{su?.name || 'Matière non précisée'}</span>
+                    </span>
+                    <span className="w-7 h-7 rounded-[9px] grid place-items-center shrink-0 transition-colors" style={on ? { background: '#141414', color: '#fff' } : { boxShadow: 'inset 0 0 0 1.5px rgba(0,0,0,.2)' }}>{on && <Check className="w-4 h-4" />}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Barre de lancement, toujours visible */}
+          {list.length > 0 && (
+            <div className="sticky bottom-3 z-10 mt-1 rounded-[24px] bg-white p-3 flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-3" style={{ boxShadow: '0 18px 50px rgba(15,16,32,.14), inset 0 0 0 1px rgba(0,0,0,.07)' }}>
+              <div className="flex items-center gap-1.5 sm:pl-1">
+                <span className="text-[12.5px] font-semibold text-[#8a8a93] mr-1">Questions</span>
+                {[20, 30, 40].map(n => (
+                  <button key={n} onClick={() => setCoursCount(n)} className="h-10 w-12 rounded-full text-[13.5px] font-extrabold transition-colors" style={coursCount === n ? { background: '#141414', color: '#fff' } : { background: 'hsl(0 0% 95%)', color: '#2b2b31' }}>{n}</button>
+                ))}
+              </div>
+              <button onClick={launch} disabled={!sel.length} className={`${BLACK} sm:ml-auto`}>
+                {sel.length ? <>Lancer &middot; {expected} questions &middot; {fmtMinutes(dur)} <ArrowR /></> : 'Coche au moins un cours'}
+              </button>
+              {sel.length > 0 && cap < coursCount && <p className="m-0 sm:basis-full sm:order-last text-[12px] text-[#8a8a93] sm:pl-1">{sel.length > 1 ? 'Ces cours sont courts' : 'Ce cours est court'}&nbsp;: environ {cap} questions possibles. Ajoute d&rsquo;autres cours pour une &eacute;preuve plus longue.</p>}
+            </div>
+          )}
+        </div>
+        {modals}
+      </section>
+    );
+  }
+
+  // ===== CHARGEMENT =====
   if (view === 'loading') {
-    const ACCENT = { indigo: '#4f46e5', primary: '#4f46e5', emerald: '#059669', violet: '#7c3aed', cyan: '#0891b2', amber: '#d97706', rose: '#e11d48', sky: '#0284c7', teal: '#0d9488', fuchsia: '#c026d3' };
+    const rgb = topicRgb();
     const subject = selectedTopic?.subject ? SUBJECTS.find(s => s.id === selectedTopic.subject) : null;
-    const accent = selectedTopic?.type === 'mixed' ? '#059669' : (ACCENT[subject?.color] || (selectedTopic?.type === 'custom' ? '#7c3aed' : '#4f46e5'));
     const count = selectedTopic?.type === 'mixed' ? 40 : (selectedTopic?.count || 20);
-    const title = 'Pico pr\u00e9pare ton \u00e9preuve';
-    const line = `${count} questions \u00b7 ${selectedTopic?.type === 'mixed' ? 'Tout le tronc commun' : (selectedTopic?.title || selectedTopic?.subjectName || '')}`;
+    const line = `${count} questions · ${selectedTopic?.type === 'mixed' ? 'Tout le programme' : topicLabel}`;
     const tip = LOADING_TIPS[tipIndex];
     const cancel = () => { onBack ? onBack() : setView('hero'); };
     return (
-      <div className={`bg-slate-50 flex items-center justify-center ${onBack ? 'min-h-[70vh]' : 'min-h-screen pt-16'}`}>
-        <div className="max-w-md mx-auto px-4 w-full">
-          <div className="bg-white rounded-3xl border border-gray-100 p-6 sm:p-8 text-center" style={{ boxShadow: `0 1px 2px rgba(15,16,32,0.04), 0 24px 48px -24px ${accent}55` }}>
-            {/* Icône entourée d'un anneau qui tourne */}
-            <div className="relative w-24 h-24 mx-auto mb-5">
+      <div className={`bg-slate-50 text-[#0d0d0d] flex items-center justify-center ${onBack ? 'min-h-[70vh]' : 'min-h-screen pt-16'}`}>
+        <div className="max-w-[560px] mx-auto px-4 w-full flex flex-col gap-3">
+          <div className="rounded-[28px] sm:rounded-[32px] px-6 py-9 sm:px-9 text-center flex flex-col items-center" style={capsule(rgb, 0.10)}>
+            <div className="relative w-24 h-24 mb-5">
               <svg className="absolute inset-0 w-full h-full animate-spin" style={{ animationDuration: '1.6s' }} viewBox="0 0 96 96" fill="none" aria-hidden="true">
-                <circle cx="48" cy="48" r="44" stroke={`${accent}22`} strokeWidth="4" />
-                <path d="M48 4a44 44 0 0 1 44 44" stroke={accent} strokeWidth="4" strokeLinecap="round" />
+                <circle cx="48" cy="48" r="44" stroke={`rgba(${rgb},.16)`} strokeWidth="5" />
+                <path d="M48 4a44 44 0 0 1 44 44" stroke={`rgb(${rgb})`} strokeWidth="5" strokeLinecap="round" />
               </svg>
-              <span className="absolute inset-[14px] rounded-2xl flex items-center justify-center text-white" style={{ background: accent, boxShadow: `0 6px 16px ${accent}55` }}>
-                {subject ? <SubjectIcon subjectId={subject.id} className="w-7 h-7" /> : <svg className="w-7 h-7" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M9.813 15.904 9 18.75l-.813-2.846a4.5 4.5 0 0 0-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 0 0 3.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 0 0 3.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 0 0-3.09 3.09Z" /></svg>}
+              <span className="absolute inset-[16px] rounded-[18px] grid place-items-center text-white" style={{ background: `rgb(${rgb})` }}>
+                {selectedTopic?.type === 'mixed' ? <Ico d={ICON.cap} className="w-7 h-7" /> : selectedTopic?.type === 'cours' && !subject ? <CoursIcon className="w-7 h-7" /> : subject ? <SubjectIcon subjectId={subject.id} className="w-7 h-7" /> : <Spark className="w-7 h-7" />}
               </span>
             </div>
-            <h2 className="font-jakarta text-[22px] font-black text-gray-900 tracking-tight leading-tight">{title}</h2>
-            <p className="text-[14px] text-gray-500 mt-1.5">{line}</p>
-
-            {/* Barre indéterminée */}
-            <div className="w-full h-1.5 rounded-full overflow-hidden my-6" style={{ background: `${accent}1a` }}>
-              <div className="h-full rounded-full loading-progress" style={{ background: accent }} />
+            <h2 className="m-0 font-jakarta text-[26px] sm:text-[30px] font-extrabold tracking-[-0.03em] leading-tight">Pico pr&eacute;pare ton &eacute;preuve</h2>
+            <p className="m-0 mt-1.5 text-[14.5px] text-[#45454d]">{line}</p>
+            <div className="w-full max-w-[320px] h-1.5 rounded-full overflow-hidden mt-6" style={{ background: `rgba(${rgb},.14)` }}>
+              <div className="h-full rounded-full loading-progress" style={{ background: `rgb(${rgb})` }} />
             </div>
-
-            {/* Conseil qui tourne */}
-            <div className="rounded-2xl border border-gray-200 bg-slate-50 px-4 py-3.5 min-h-[64px] flex items-center gap-3 text-left">
-              <span className="text-xl shrink-0">{tip.icon}</span>
-              <p key={tipIndex} className="text-[13px] text-gray-600 leading-snug tip-fade">{tip.text}</p>
-            </div>
-
-            <button onClick={cancel} className="mt-5 inline-flex items-center gap-2 px-4 py-2 rounded-full border border-gray-200 bg-white text-[13px] font-semibold text-gray-500 hover:border-gray-300 hover:text-gray-800 transition-colors">
-              <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.4"><path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" /></svg>
-              Annuler
-            </button>
           </div>
+          <div className="rounded-[22px] bg-white px-5 py-4 min-h-[68px] flex items-center gap-3.5 text-left" style={ring(0.08)}>
+            <span className="text-[22px] shrink-0">{tip.icon}</span>
+            <p key={tipIndex} className="m-0 text-[13.5px] text-[#45454d] leading-snug tip-fade">{tip.text}</p>
+          </div>
+          <button onClick={cancel} className={`${PILL} self-center mt-1`} style={ring(0.1)}><Cross className="w-3.5 h-3.5" /> Annuler</button>
         </div>
       </div>
     );
@@ -1139,65 +1217,38 @@ export default function ExamenPage({ onBack = null, onViewChange = null }) {
 
   // ===== ÉCRAN « PRÊT ? » (avant de lancer le chrono) =====
   if (view === 'ready') {
-    const mins = examDuration;
     const dk = darkFocus;
-    const accent = '#4f46e5';
+    const rgb = topicRgb();
     const rules = [
-      ['Le chrono ne s\u2019arr\u00eate pas', 'Il d\u00e9marre quand tu cliques et tourne jusqu\u2019\u00e0 la fin.'],
-      ['Pas de correction pendant l\u2019\u00e9preuve', 'Tu peux revenir sur une question tant que tu n\u2019as pas rendu ta copie.'],
-      ['Note \u00e0 la fin', 'Score, note sur 20 au bar\u00e8me de ta fac et correction d\u00e9taill\u00e9e.'],
+      ['Le chrono ne s’arrête pas', 'Il démarre quand tu cliques et tourne jusqu’à la fin.'],
+      ['Pas de correction pendant l’épreuve', 'Tu peux revenir sur une question tant que tu n’as pas rendu ta copie.'],
+      ['Note à la fin', 'Score, note sur 20 et correction détaillée.'],
     ];
     return (
-      <div className={`flex items-center justify-center ${onBack ? 'min-h-[100dvh]' : 'min-h-screen pt-16'} ${dk ? 'bg-[#0f1020]' : 'bg-slate-50'}`}>
-        <div className="max-w-lg mx-auto px-4 sm:px-6 w-full py-8">
-          <div className={`rounded-3xl border p-6 sm:p-8 ${dk ? 'bg-[#171830] border-[#2a2c48]' : 'bg-white border-gray-100'}`} style={{ boxShadow: dk ? '0 30px 60px -30px rgba(0,0,0,0.6)' : `0 1px 2px rgba(15,16,32,0.04), 0 24px 48px -24px ${accent}55` }}>
-            <div className="flex items-center gap-3.5 mb-6">
-              <span className="w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 text-white" style={{ background: accent, boxShadow: `0 4px 12px ${accent}66` }}>
-                <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75 11.25 15 15 9.75M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" /></svg>
-              </span>
-              <div className="min-w-0">
-                <p className={`text-[11px] font-bold uppercase tracking-wider ${dk ? 'text-indigo-300/70' : 'text-gray-400'}`}>{selectedTopic?.type === 'mixed' ? 'Examen complet' : selectedTopic?.title || 'Épreuve'}</p>
-                <h2 className={`font-jakarta text-[26px] md:text-[30px] font-black tracking-tight leading-tight ${dk ? 'text-white' : 'text-gray-900'}`}>Pr&ecirc;t&nbsp;?</h2>
-              </div>
+      <div className={`flex items-center justify-center ${onBack ? 'min-h-[100dvh]' : 'min-h-screen pt-16'} ${dk ? 'bg-[#0f1020]' : 'bg-slate-50'} text-[#0d0d0d]`}>
+        <div className="max-w-[560px] mx-auto px-4 w-full py-8 flex flex-col gap-3">
+          <div className="rounded-[28px] sm:rounded-[32px] px-6 py-8 sm:px-9 flex flex-col gap-5" style={dk ? { background: '#171830', boxShadow: 'inset 0 0 0 1px rgba(255,255,255,.08)' } : capsule(rgb, 0.09)}>
+            <div className="text-center">
+              <p className={`${KICK} truncate`} style={{ color: dk ? '#a5b4fc' : `rgb(${rgb})` }}>{topicLabel}</p>
+              <h1 className={`m-0 mt-1 font-jakarta text-[40px] md:text-[48px] font-extrabold tracking-[-0.04em] leading-none ${dk ? 'text-white' : ''}`}>Pr&ecirc;t&nbsp;?</h1>
             </div>
-
-            <div className="grid grid-cols-3 gap-2.5 mb-6">
-              {[[String(questions.length), 'questions'], [`${mins} min`, 'chrono'], ['Fin', 'correction']].map(([big, small]) => (
-                <div key={small} className={`rounded-2xl border py-3.5 text-center ${dk ? 'bg-white/[0.04] border-white/10' : 'bg-slate-50 border-gray-200'}`}>
-                  <span className={`font-jakarta block text-xl font-black leading-none ${dk ? 'text-white' : 'text-gray-900'}`}>{big}</span>
-                  <span className={`block text-[11px] mt-1.5 ${dk ? 'text-gray-400' : 'text-gray-400'}`}>{small}</span>
-                </div>
-              ))}
-            </div>
-
-            <ul className="space-y-3 mb-7">
-              {rules.map(([t, d]) => (
-                <li key={t} className="flex items-start gap-3">
-                  <span className={`mt-0.5 w-5 h-5 rounded-full flex items-center justify-center shrink-0 ${dk ? 'bg-indigo-500/25 text-indigo-300' : 'bg-indigo-50 text-indigo-600'}`}>
-                    <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="3"><path strokeLinecap="round" strokeLinejoin="round" d="m4.5 12.75 6 6 9-13.5" /></svg>
-                  </span>
-                  <span className="min-w-0">
-                    <span className={`block text-[14px] font-bold leading-tight ${dk ? 'text-gray-100' : 'text-gray-900'}`}>{t}</span>
-                    <span className={`block text-[12.5px] mt-0.5 leading-snug ${dk ? 'text-gray-400' : 'text-gray-500'}`}>{d}</span>
-                  </span>
-                </li>
-              ))}
-            </ul>
-
-            <button onClick={beginExam} className="w-full py-4 rounded-2xl font-bold text-white text-[15px] flex items-center justify-center gap-2 transition-all hover:opacity-90 hover:-translate-y-px" style={{ background: accent, boxShadow: `0 8px 20px -8px ${accent}aa` }}>
-              Commencer l&rsquo;&eacute;preuve
-              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.4"><path strokeLinecap="round" strokeLinejoin="round" d="M13.5 4.5 21 12m0 0-7.5 7.5M21 12H3" /></svg>
-            </button>
-            <div className="flex justify-center mt-4">
-              <button onClick={toggleDarkFocus} className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border text-[12px] font-semibold transition-colors ${dk ? 'border-white/15 text-gray-300 hover:bg-white/5' : 'border-gray-200 text-gray-500 hover:text-gray-800 hover:border-gray-300'}`}>
-                {dk ? (
-                  <><svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M12 3v2.25m6.364.386-1.591 1.591M21 12h-2.25m-.386 6.364-1.591-1.591M12 18.75V21m-4.773-4.227-1.591 1.591M5.25 12H3m4.227-4.773L5.636 5.636M15.75 12a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0Z" /></svg>Mode clair</>
-                ) : (
-                  <><svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M21.752 15.002A9.72 9.72 0 0 1 18 15.75c-5.385 0-9.75-4.365-9.75-9.75 0-1.33.266-2.597.748-3.752A9.753 9.753 0 0 0 3 11.25C3 16.635 7.365 21 12.75 21a9.753 9.753 0 0 0 9.002-5.998Z" /></svg>Mode focus sombre</>
-                )}
-              </button>
-            </div>
+            <Facts dark={dk} items={[[String(questions.length), 'questions'], [`${examDuration} min`, 'chrono'], ['À la fin', 'correction']]} />
           </div>
+          <ul className="m-0 rounded-[24px] px-5 py-4 flex flex-col gap-3.5" style={dk ? { background: '#171830', boxShadow: 'inset 0 0 0 1px rgba(255,255,255,.08)' } : { background: '#fff', ...ring(0.08) }}>
+            {rules.map(([t, d]) => (
+              <li key={t} className="flex items-start gap-3">
+                <span className="mt-0.5 w-6 h-6 rounded-full grid place-items-center shrink-0" style={{ background: dk ? 'rgba(165,180,252,.15)' : `rgba(${rgb},.12)`, color: dk ? '#a5b4fc' : `rgb(${rgb})` }}><Check className="w-3.5 h-3.5" /></span>
+                <span className="min-w-0">
+                  <span className={`block text-[14px] font-bold leading-tight ${dk ? 'text-white' : ''}`}>{t}</span>
+                  <span className={`block text-[12.5px] mt-0.5 leading-snug ${dk ? 'text-white/55' : 'text-[#6b6b73]'}`}>{d}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+          <button onClick={beginExam} className={dk ? 'h-12 px-6 rounded-full bg-white text-[#0d0d0d] text-[14px] font-bold inline-flex items-center justify-center gap-2 hover:bg-white/90' : `${BLACK} w-full`}>Commencer l&rsquo;&eacute;preuve <ArrowR /></button>
+          <button onClick={toggleDarkFocus} className={`self-center h-10 px-4 rounded-full inline-flex items-center gap-2 text-[12.5px] font-bold transition-colors ${dk ? 'text-white/70 hover:bg-white/5' : 'bg-white text-[#45454d] hover:bg-[hsl(0_0%_97%)]'}`} style={dk ? { boxShadow: 'inset 0 0 0 1px rgba(255,255,255,.15)' } : ring(0.08)}>
+            {dk ? '☀️ Mode clair' : '🌙 Mode focus sombre'}
+          </button>
         </div>
       </div>
     );
@@ -1212,71 +1263,55 @@ export default function ExamenPage({ onBack = null, onViewChange = null }) {
       <div className={`flex items-center justify-center ${onBack ? 'min-h-[100dvh]' : 'min-h-screen'} ${darkFocus ? 'bg-[#0f1020]' : 'bg-slate-50'}`}>
         <div className="text-center px-4 question-in">
           <div className="text-5xl mb-3 flame-pop">✍️</div>
-          <h2 className={`text-2xl font-black mb-1 ${darkFocus ? 'text-white' : 'text-gray-900'}`}>Copie rendue !</h2>
-          <p className={`text-sm ${darkFocus ? 'text-gray-400' : 'text-gray-500'}`}>{nbAnswered} réponse{nbAnswered > 1 ? 's' : ''} enregistrée{nbAnswered > 1 ? 's' : ''} en {em} min {String(es).padStart(2, '0')} s</p>
-          <div className={`mt-5 inline-flex items-center gap-2 text-xs font-medium ${darkFocus ? 'text-violet-300' : 'text-primary-600'}`}>
+          <h2 className={`m-0 font-jakarta text-[28px] font-extrabold tracking-[-0.03em] ${darkFocus ? 'text-white' : 'text-[#0d0d0d]'}`}>Copie rendue&nbsp;!</h2>
+          <p className={`m-0 mt-1 text-[14px] ${darkFocus ? 'text-white/55' : 'text-[#6b6b73]'}`}>{nbAnswered} réponse{nbAnswered > 1 ? 's' : ''} en {em} min {String(es).padStart(2, '0')} s</p>
+          <div className={`mt-5 inline-flex items-center gap-2 text-[12.5px] font-semibold ${darkFocus ? 'text-white/60' : 'text-[#45454d]'}`}>
             <svg className="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" /><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" /></svg>
-            Préparation de ta correction…
+            Pr&eacute;paration de ta correction&hellip;
           </div>
         </div>
       </div>
     );
   }
 
-  // ===== EXAM VIEW (NO INSTANT FEEDBACK) =====
+  // ===== ÉPREUVE (sans correction immédiate) =====
   if (view === 'exam') {
     const q = questions[currentQ];
     if (!q) return null;
     const total = questions.length;
     const answered = answers.filter(isAnswered).length;
-    const isTimeLow = timer.seconds <= 300;
-
-    let badgeText = '';
-    if (selectedTopic?.type === 'fiche') {
-      const subject = SUBJECTS.find(s => s.id === selectedTopic.subject);
-      badgeText = subject?.name || '';
-    } else if (selectedTopic?.type === 'custom') {
-      badgeText = selectedTopic.subjectName || 'Sujet libre';
-    } else if (selectedTopic?.type === 'mixed') {
-      badgeText = q.subject || 'Examen complet';
-    }
-
     const dk = darkFocus;
-    const th = {
-      chip: dk ? 'bg-[#1a1b2e] border-[#2a2c44] text-gray-200 hover:border-violet-500' : 'bg-white border-gray-200 text-gray-600 hover:border-primary-300',
-      pillIdle: dk ? 'bg-[#23243a] text-gray-500' : 'bg-gray-100 text-gray-400',
-      pillDone: dk ? 'bg-violet-500/25 text-violet-200' : 'bg-primary-100 text-primary-700',
-    };
+    const rgb = dk ? '167,139,250' : topicRgb();
+    const badgeText = q.coursTitle || (selectedTopic?.type === 'mixed' ? (subjectById(q.subject)?.name || 'Examen complet') : topicLabel);
+    const chip = dk ? { background: 'rgba(255,255,255,.06)', color: '#e5e7eb', boxShadow: 'inset 0 0 0 1px rgba(255,255,255,.1)' } : { background: '#fff', ...ring(0.08) };
     return (
-      <div className={`flex flex-col overflow-hidden h-[100dvh] ${onBack ? 'pt-4 pb-4' : 'pt-20 pb-4'} ${dk ? 'bg-[#0f1020]' : 'bg-slate-50'}`}>
-        <div className="max-w-3xl mx-auto px-4 w-full flex-1 min-h-0 flex flex-col">
-          {/* Top bar */}
-          <div className="flex items-center justify-between mb-3 shrink-0">
-            <button onClick={() => setShowQuitModal(true)} className={`text-sm flex items-center gap-1 font-medium ${dk ? 'text-gray-400 hover:text-gray-200' : 'text-gray-500 hover:text-gray-700'}`}>
-              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M10.5 19.5 3 12m0 0 7.5-7.5M3 12h18" /></svg>
-              Quitter
+      <div className={`flex flex-col overflow-hidden h-[100dvh] text-[#0d0d0d] ${onBack ? 'pt-4 pb-4' : 'pt-20 pb-4'} ${dk ? 'bg-[#0f1020]' : 'bg-slate-50'}`}>
+        <div className="max-w-[780px] mx-auto px-4 w-full flex-1 min-h-0 flex flex-col">
+          {/* Barre du haut */}
+          <div className="flex items-center gap-2.5 mb-3 shrink-0">
+            <button onClick={() => setShowQuitModal(true)} className="h-10 px-3.5 rounded-full inline-flex items-center gap-1.5 text-[13px] font-bold shrink-0" style={chip} aria-label="Quitter l'épreuve">
+              <Cross className="w-3.5 h-3.5" /><span className="hidden sm:inline">Quitter</span>
             </button>
-            <div className="flex items-center gap-3">
-              <button onClick={toggleDarkFocus} title={dk ? 'Mode clair' : 'Mode focus sombre'} className={`w-9 h-9 flex items-center justify-center rounded-lg border transition-colors ${th.chip}`}>
-                {dk ? '☀️' : '🌙'}
-              </button>
-              <button onClick={() => setShowGrid(true)} className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-sm font-semibold transition-colors ${th.chip}`}>
-                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.75"><path strokeLinecap="round" strokeLinejoin="round" d="M3.75 6A2.25 2.25 0 0 1 6 3.75h2.25A2.25 2.25 0 0 1 10.5 6v2.25a2.25 2.25 0 0 1-2.25 2.25H6a2.25 2.25 0 0 1-2.25-2.25V6ZM3.75 15.75A2.25 2.25 0 0 1 6 13.5h2.25a2.25 2.25 0 0 1 2.25 2.25V18a2.25 2.25 0 0 1-2.25 2.25H6A2.25 2.25 0 0 1 3.75 18v-2.25ZM13.5 6a2.25 2.25 0 0 1 2.25-2.25H18A2.25 2.25 0 0 1 20.25 6v2.25A2.25 2.25 0 0 1 18 10.5h-2.25a2.25 2.25 0 0 1-2.25-2.25V6ZM13.5 15.75a2.25 2.25 0 0 1 2.25-2.25H18a2.25 2.25 0 0 1 2.25 2.25V18A2.25 2.25 0 0 1 18 20.25h-2.25a2.25 2.25 0 0 1-2.25-2.25v-2.25Z" /></svg>
-                <span className="hidden sm:inline">Grille</span>
-              </button>
-              <span className={`text-sm font-semibold ${dk ? 'text-gray-400' : 'text-gray-500'}`}>{answered}/{total}</span>
-              <ExamTimerRing seconds={timer.seconds} totalSeconds={examDuration * 60} dark={dk} />
+            <div className="flex-1 h-2 rounded-full overflow-hidden" style={{ background: dk ? 'rgba(255,255,255,.08)' : 'rgba(0,0,0,.07)' }}>
+              <div className="h-full rounded-full transition-[width] duration-500" style={{ width: `${(answered / total) * 100}%`, background: `rgb(${rgb})` }} />
             </div>
+            <button onClick={toggleDarkFocus} title={dk ? 'Mode clair' : 'Mode focus sombre'} className="w-10 h-10 rounded-full grid place-items-center shrink-0" style={chip}>{dk ? '☀️' : '🌙'}</button>
+            <button onClick={() => setShowGrid(true)} className="h-10 px-3.5 rounded-full inline-flex items-center gap-1.5 text-[13px] font-bold shrink-0" style={chip}>
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.9"><path strokeLinecap="round" strokeLinejoin="round" d="M3.75 6A2.25 2.25 0 0 1 6 3.75h2.25A2.25 2.25 0 0 1 10.5 6v2.25a2.25 2.25 0 0 1-2.25 2.25H6a2.25 2.25 0 0 1-2.25-2.25V6ZM3.75 15.75A2.25 2.25 0 0 1 6 13.5h2.25a2.25 2.25 0 0 1 2.25 2.25V18a2.25 2.25 0 0 1-2.25 2.25H6A2.25 2.25 0 0 1 3.75 18v-2.25ZM13.5 6a2.25 2.25 0 0 1 2.25-2.25H18A2.25 2.25 0 0 1 20.25 6v2.25A2.25 2.25 0 0 1 18 10.5h-2.25a2.25 2.25 0 0 1-2.25-2.25V6ZM13.5 15.75a2.25 2.25 0 0 1 2.25-2.25H18a2.25 2.25 0 0 1 2.25 2.25V18a2.25 2.25 0 0 1-2.25 2.25h-2.25a2.25 2.25 0 0 1-2.25-2.25v-2.25Z" /></svg>
+              <span className="tabular-nums">{answered}/{total}</span>
+            </button>
+            <ExamTimerRing seconds={timer.seconds} totalSeconds={examDuration * 60} dark={dk} />
           </div>
 
-          {/* Question pills -- horizontal scroll */}
+          {/* Pastilles des questions */}
           <div ref={pillsRef} className="flex gap-1.5 mb-3 overflow-x-auto scrollbar-hide snap-x pb-1 shrink-0">
             {questions.map((_, i) => {
-              let cls = th.pillIdle; // unanswered
-              if (i === currentQ) cls = 'bg-primary-600 text-white shadow-md shadow-primary-500/40';
-              else if (isAnswered(answers[i])) cls = th.pillDone;
+              const cur = i === currentQ; const done = isAnswered(answers[i]);
+              const st = cur ? (dk ? { background: '#fff', color: '#0f1020' } : { background: '#141414', color: '#fff' })
+                : done ? { background: `rgba(${rgb},.16)`, color: dk ? '#ddd6fe' : `rgb(${rgb})` }
+                : { background: dk ? 'rgba(255,255,255,.06)' : 'rgba(0,0,0,.05)', color: dk ? '#6b7280' : '#9a9aa3' };
               return (
-                <button key={i} onClick={() => goToQuestion(i)} className={`w-7 h-7 rounded-lg text-[11px] font-bold transition-all shrink-0 snap-center relative ${cls}`}>
+                <button key={i} onClick={() => goToQuestion(i)} className="relative w-8 h-8 shrink-0 rounded-[10px] text-[11.5px] font-extrabold transition-colors snap-center" style={st}>
                   {i + 1}
                   {flags[i] && <span className="absolute -top-1 -right-1 text-[9px]">🚩</span>}
                 </button>
@@ -1284,64 +1319,55 @@ export default function ExamenPage({ onBack = null, onViewChange = null }) {
             })}
           </div>
 
-          {/* Question card */}
-          <div className={`question-in rounded-2xl border p-4 sm:p-5 md:p-6 shadow-sm min-h-0 flex flex-col ${dk ? 'bg-[#1a1b2e] border-[#2a2c44]' : 'bg-white border-gray-200'}`} key={currentQ}>
-            <div className="flex items-center justify-between mb-2 shrink-0">
-              <span className={`text-sm font-medium ${dk ? 'text-gray-400' : 'text-gray-500'}`}>Question {currentQ + 1}/{total}{selectedTopic?.type === 'ue' && q.multi && <span className={`hidden sm:inline ml-2 text-[11px] font-semibold ${dk ? 'text-violet-300' : 'text-indigo-600'}`}>· {strategyFor(getProfile(user).bareme).title}</span>}</span>
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={toggleFlag}
-                  title={flags[currentQ] ? 'Retirer le marquage' : 'Marquer pour y revenir'}
-                  className={`px-2.5 py-1 rounded-full text-xs font-bold border transition-colors ${flags[currentQ] ? 'bg-amber-50 border-amber-300 text-amber-700' : 'bg-white border-gray-200 text-gray-400 hover:border-amber-300 hover:text-amber-600'}`}
-                >
-                  🚩 {flags[currentQ] ? 'Marquée' : 'À revoir'}
-                </button>
-                <span className="px-3 py-1 bg-primary-100 text-primary-700 text-xs font-bold rounded-full">{badgeText}</span>
+          {/* Carte de la question */}
+          <div key={currentQ} className="question-in rounded-[28px] min-h-0 flex flex-col overflow-hidden" style={dk ? { background: '#171830', boxShadow: 'inset 0 0 0 1px rgba(255,255,255,.08)' } : { background: '#fff', border: '1px solid rgba(0,0,0,.08)' }}>
+            <div className="px-5 pt-5 pb-4 sm:px-7 sm:pt-6 shrink-0" style={dk ? { background: 'rgba(255,255,255,.03)', borderBottom: '1px solid rgba(255,255,255,.06)' } : { background: tint(rgb, 0.08), borderBottom: `1px solid rgba(${rgb},.12)` }}>
+              <div className="flex items-center justify-between gap-2">
+                <p className={KICK} style={{ color: dk ? '#a5b4fc' : `rgb(${rgb})` }}>
+                  Question {currentQ + 1}/{total}
+                  {selectedTopic?.type === 'ue' && q.multi && <span className="hidden sm:inline normal-case tracking-normal font-semibold"> &middot; {strategyFor(BAREME_COMMUN).title}</span>}
+                </p>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <button onClick={toggleFlag} title={flags[currentQ] ? 'Retirer le marquage' : 'Marquer pour y revenir'}
+                    className="h-7 px-2.5 rounded-full text-[11.5px] font-bold shrink-0 transition-colors"
+                    style={flags[currentQ] ? { background: 'rgba(217,119,6,.14)', color: '#b45309' } : (dk ? { color: '#9ca3af', boxShadow: 'inset 0 0 0 1px rgba(255,255,255,.12)' } : { background: 'rgba(255,255,255,.85)', color: '#8a8a93' })}>
+                    🚩 {flags[currentQ] ? 'Marquée' : 'À revoir'}
+                  </button>
+                  <span className="hidden sm:inline-flex h-7 px-2.5 rounded-full items-center text-[11.5px] font-bold truncate max-w-[220px]" style={dk ? { color: '#c4b5fd', background: 'rgba(167,139,250,.12)' } : { color: `rgb(${rgb})`, background: 'rgba(255,255,255,.85)', boxShadow: `inset 0 0 0 1px rgba(${rgb},.18)` }}>{badgeText}</span>
+                </div>
               </div>
+              <p className={`m-0 mt-2 font-jakarta text-[17px] md:text-[20px] font-extrabold tracking-[-0.015em] leading-snug ${dk ? 'text-white' : ''}`}>{q.question}</p>
+              {q.multi && <p className={`m-0 mt-2 text-[12px] font-bold ${dk ? 'text-violet-300' : ''}`} style={dk ? undefined : { color: `rgb(${rgb})` }}>Plusieurs r&eacute;ponses possibles &mdash; coche toutes les propositions exactes.</p>}
             </div>
-            <p className={`text-[16px] md:text-lg font-bold mb-2 leading-snug shrink-0 ${dk ? 'text-white' : 'text-gray-900'}`}>{q.question}</p>
-            {q.multi && (
-              <p className={`text-xs font-semibold mb-2 flex items-center gap-1.5 shrink-0 ${dk ? 'text-violet-300' : 'text-primary-600'}`}>
-                <span className={`inline-block rounded px-1.5 py-0.5 text-[9px] font-bold ${dk ? 'bg-violet-500/25 text-violet-200' : 'bg-primary-100 text-primary-700'}`}>RÉPONSES MULTIPLES</span>
-                Cochez toutes les propositions exactes
-              </p>
-            )}
 
             {/* Propositions : seule zone qui défile si l'écran est trop petit */}
-            <div className="space-y-2 flex-1 min-h-0 overflow-y-auto pr-0.5 -mr-0.5 mt-1">
+            <div className="flex flex-col gap-2 flex-1 min-h-0 overflow-y-auto px-4 py-4 sm:px-7 sm:py-5">
               {q.options.map((opt, i) => {
                 const cur = answers[currentQ];
-                const isSelected = q.multi ? (Array.isArray(cur) && cur.includes(i)) : cur === i;
-                const optCls = isSelected
-                  ? (dk ? 'border-violet-500 bg-violet-500/20 text-white' : 'border-primary-500 bg-primary-50 text-primary-800')
-                  : (dk ? 'border-[#2a2c44] text-gray-200 hover:border-violet-500 hover:bg-violet-500/10' : 'border-gray-200 text-gray-700 hover:border-primary-400 hover:bg-primary-50/50');
-                const badgeCls = isSelected ? 'bg-primary-600 text-white' : (dk ? 'bg-[#23243a] text-gray-400' : 'bg-gray-100 text-gray-500');
+                const on = q.multi ? (Array.isArray(cur) && cur.includes(i)) : cur === i;
                 return (
-                  <button key={i} onClick={() => selectOption(i)} className={`w-full text-left px-4 py-2.5 md:py-3 rounded-xl border-2 text-[14px] md:text-[15px] font-medium flex items-center gap-3 transition-all ${optCls}`}>
-                    <span className={`w-7 h-7 ${q.multi ? 'rounded-md' : 'rounded-lg'} ${badgeCls} flex items-center justify-center text-[13px] font-bold shrink-0`}>
-                      {q.multi ? (isSelected ? <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="3"><path strokeLinecap="round" strokeLinejoin="round" d="m4.5 12.75 6 6 9-13.5" /></svg> : String.fromCharCode(65 + i)) : String.fromCharCode(65 + i)}
+                  <button key={i} onClick={() => selectOption(i)}
+                    className="w-full text-left px-3.5 py-3 rounded-[18px] flex items-center gap-3.5 transition-[background,box-shadow] hover:shadow-[inset_0_0_0_1.5px_rgba(var(--q),.45)]"
+                    style={{ '--q': rgb, background: on ? `rgba(${rgb},${dk ? '.18' : '.08'})` : (dk ? 'transparent' : '#fff'), boxShadow: on ? `inset 0 0 0 1.5px rgba(${rgb},.65)` : `inset 0 0 0 1px ${dk ? 'rgba(255,255,255,.1)' : 'rgba(0,0,0,.09)'}` }}>
+                    <span className={`w-8 h-8 ${q.multi ? 'rounded-[8px]' : 'rounded-[10px]'} grid place-items-center text-[13px] font-extrabold shrink-0`} style={{ background: on ? `rgb(${rgb})` : (dk ? 'rgba(255,255,255,.07)' : 'rgba(0,0,0,.05)'), color: on ? '#fff' : (dk ? '#9ca3af' : '#45454d') }}>
+                      {q.multi && on ? <Check className="w-4 h-4" /> : String.fromCharCode(65 + i)}
                     </span>
-                    <span className="flex-1 leading-snug">{opt.text}</span>
+                    <span className={`flex-1 text-[14.5px] md:text-[15px] leading-snug ${dk ? 'text-gray-100' : 'text-[#2b2b31]'}`}>{opt.text}</span>
                   </button>
                 );
               })}
             </div>
 
-            {/* Nav buttons */}
-            <div className="flex items-center justify-between gap-3 pt-3 shrink-0">
-              <button onClick={prevQuestion} className={`px-5 py-3 font-bold rounded-xl border-2 transition-colors text-sm ${currentQ === 0 ? 'invisible' : ''} ${dk ? 'bg-[#23243a] text-gray-200 border-[#2a2c44] hover:border-[#3a3c5a]' : 'bg-white text-gray-700 border-gray-200 hover:border-gray-300'}`} disabled={currentQ === 0}>
-                Pr&eacute;c&eacute;dent
+            {/* Navigation */}
+            <div className="shrink-0 px-4 pb-4 sm:px-7 sm:pb-5 flex items-center justify-between gap-3">
+              <button onClick={prevQuestion} disabled={currentQ === 0} className={`h-12 px-5 rounded-full text-[14px] font-bold inline-flex items-center gap-2 ${currentQ === 0 ? 'invisible' : ''}`} style={chip}>
+                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.3"><path strokeLinecap="round" strokeLinejoin="round" d="M10.5 19.5 3 12m0 0 7.5-7.5M3 12h18" /></svg>
+                <span className="hidden sm:inline">Pr&eacute;c&eacute;dente</span>
               </button>
               {currentQ === total - 1 ? (
-                <button onClick={confirmFinish} className="px-6 py-3 bg-primary-600 text-white font-bold rounded-xl hover:bg-primary-700 transition-colors text-sm flex items-center gap-2">
-                  Terminer l&apos;&eacute;preuve
-                  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5"><path strokeLinecap="round" strokeLinejoin="round" d="m4.5 12.75 6 6 9-13.5" /></svg>
-                </button>
+                <button onClick={confirmFinish} className={dk ? 'h-12 px-6 rounded-full bg-white text-[#0d0d0d] text-[14px] font-bold inline-flex items-center gap-2' : BLACK}>Rendre la copie <Check className="w-4 h-4" /></button>
               ) : (
-                <button onClick={nextQuestion} className={`px-5 py-3 text-white font-bold rounded-xl transition-colors text-sm flex items-center gap-2 ${dk ? 'bg-violet-600 hover:bg-violet-500' : 'bg-gray-900 hover:bg-gray-800'}`}>
-                  Suivante
-                  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5"><path strokeLinecap="round" strokeLinejoin="round" d="M13.5 4.5 21 12m0 0-7.5 7.5M21 12H3" /></svg>
-                </button>
+                <button onClick={nextQuestion} className={dk ? 'h-12 px-6 rounded-full bg-white text-[#0d0d0d] text-[14px] font-bold inline-flex items-center gap-2' : BLACK}>Suivante <ArrowR /></button>
               )}
             </div>
           </div>
@@ -1350,250 +1376,172 @@ export default function ExamenPage({ onBack = null, onViewChange = null }) {
         {/* Grille de réponses — vue d'ensemble type concours */}
         {showGrid && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-label="Grille de réponses">
-            <div className="absolute inset-0 bg-gray-900/50" onClick={() => setShowGrid(false)} />
-            <div className="relative bg-white rounded-2xl shadow-2xl w-full max-w-md max-h-[80vh] flex flex-col">
-              <div className="flex items-center justify-between px-5 pt-5 pb-3">
+            <div className="absolute inset-0 bg-[rgba(15,16,32,.45)] backdrop-blur-[3px]" onClick={() => setShowGrid(false)} />
+            <div className="relative bg-white text-[#0d0d0d] rounded-[28px] w-full max-w-md max-h-[80vh] flex flex-col overflow-hidden" style={{ boxShadow: '0 30px 80px rgba(15,16,32,.25)' }}>
+              <div className="flex items-start justify-between gap-3 px-6 pt-6 pb-4">
                 <div>
-                  <h3 className="text-base font-black text-gray-900">Grille de réponses</h3>
-                  <p className="text-xs text-gray-500">{answered}/{total} répondues · {flags.filter(Boolean).length} marquée{flags.filter(Boolean).length > 1 ? 's' : ''} 🚩</p>
+                  <h3 className="m-0 font-jakarta font-extrabold text-[20px] tracking-[-0.02em]">Grille de r&eacute;ponses</h3>
+                  <p className="m-0 mt-0.5 text-[12.5px] text-[#6b6b73]">{answered}/{total} r&eacute;pondues &middot; {flags.filter(Boolean).length} marqu&eacute;e{flags.filter(Boolean).length > 1 ? 's' : ''} 🚩</p>
                 </div>
-                <button onClick={() => setShowGrid(false)} className="p-1.5 text-gray-400 hover:text-gray-600" aria-label="Fermer la grille">
-                  <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" /></svg>
-                </button>
+                <button onClick={() => setShowGrid(false)} className="w-9 h-9 rounded-full grid place-items-center text-[#8a8a93] hover:bg-black/[0.04]" aria-label="Fermer la grille"><Cross className="w-4 h-4" /></button>
               </div>
-              <div className="px-5 overflow-y-auto grid grid-cols-4 sm:grid-cols-5 gap-2 pb-3">
-                {questions.map((_, i) => (
-                  <button
-                    key={i}
-                    onClick={() => { setShowGrid(false); goToQuestion(i); }}
-                    className={`relative rounded-xl border-2 py-2 text-center transition-colors ${i === currentQ ? 'border-primary-500 bg-primary-50' : isAnswered(answers[i]) ? 'border-gray-200 bg-gray-50 hover:border-primary-300' : 'border-dashed border-gray-300 hover:border-primary-300'}`}
-                  >
-                    <div className="text-[10px] text-gray-400 font-semibold">Q{i + 1}</div>
-                    <div className={`text-sm font-black ${isAnswered(answers[i]) ? 'text-gray-900' : 'text-gray-300'}`}>
-                      {answerLabel(answers[i])}
-                    </div>
-                    {flags[i] && <span className="absolute -top-1.5 -right-1 text-[10px]">🚩</span>}
-                  </button>
-                ))}
+              <div className="px-6 overflow-y-auto grid grid-cols-5 gap-2 pb-4">
+                {questions.map((_, i) => {
+                  const done = isAnswered(answers[i]); const cur = i === currentQ;
+                  return (
+                    <button key={i} onClick={() => { setShowGrid(false); goToQuestion(i); }} className="relative rounded-[14px] py-2 text-center transition-colors"
+                      style={cur ? { background: '#141414', color: '#fff' } : done ? { background: 'hsl(0 0% 96%)' } : { boxShadow: 'inset 0 0 0 1.5px rgba(0,0,0,.12)' }}>
+                      <span className={`block text-[10px] font-bold ${cur ? 'text-white/60' : 'text-[#9a9aa3]'}`}>Q{i + 1}</span>
+                      <span className={`block text-[14px] font-extrabold ${!done && !cur ? 'text-[#c4c4ca]' : ''}`}>{answerLabel(answers[i])}</span>
+                      {flags[i] && <span className="absolute -top-1.5 -right-1 text-[10px]">🚩</span>}
+                    </button>
+                  );
+                })}
               </div>
-              <div className="px-5 py-4 border-t border-gray-100">
-                <button onClick={() => { setShowGrid(false); confirmFinish(); }} className="w-full py-3 bg-primary-600 text-white font-bold rounded-xl hover:bg-primary-700 transition-colors">
-                  Rendre la copie
-                </button>
+              <div className="px-6 py-4" style={{ borderTop: '1px solid rgba(0,0,0,.06)' }}>
+                <button onClick={() => { setShowGrid(false); confirmFinish(); }} className={`${BLACK} w-full`}>Rendre la copie <Check className="w-4 h-4" /></button>
               </div>
             </div>
           </div>
         )}
 
-        {showQuitModal && (
-          <QuitModal
-            answered={answered}
-            total={total}
-            timerFormatted={timer.formatted}
-            onContinue={() => setShowQuitModal(false)}
-            onQuit={confirmQuit}
-          />
-        )}
-        {showFinishModal && (
-          <FinishModal
-            unanswered={answers.filter(a => !(Array.isArray(a) ? a.length > 0 : a !== null)).length}
-            onConfirm={doFinish}
-            onCancel={() => setShowFinishModal(false)}
-          />
-        )}
+        {showQuitModal && <QuitModal answered={answered} total={total} timerFormatted={timer.formatted} onContinue={() => setShowQuitModal(false)} onQuit={confirmQuit} />}
+        {showFinishModal && <FinishModal unanswered={answers.filter(a => !isAnswered(a)).length} onConfirm={doFinish} onCancel={() => setShowFinishModal(false)} />}
       </div>
     );
   }
 
-  // ===== RESULTS VIEW =====
+  // ===== RÉSULTATS =====
   if (view === 'results') {
     const elapsed = startTime ? Math.round((Date.now() - startTime) / 1000) : 0;
     const minutes = Math.floor(elapsed / 60);
     const seconds = elapsed % 60;
-
-    let subjectName = selectedTopic?.subjectName || 'Sujet libre';
-    if (selectedTopic?.type === 'mixed') subjectName = 'Examen complet';
-
-    // Score calculation
+    const subjectName = selectedTopic?.type === 'mixed' ? 'Examen complet' : (selectedTopic?.subjectName || 'Sujet libre');
+    const rgb = topicRgb();
     const details = questions.map((q, i) => {
       const sel = answers[i];
       const correctIndices = q.options.map((o, j) => o.correct ? j : -1).filter(j => j >= 0);
-      return { question: q, selected: sel, correctIndex: correctIndices[0], correctIndices, isCorrect: isAnswerCorrect(q, sel) };
+      return { question: q, selected: sel, correctIndices, isCorrect: isAnswerCorrect(q, sel) };
     });
-
     const correct = details.filter(d => d.isCorrect).length;
     const pct = questions.length > 0 ? Math.round((correct / questions.length) * 100) : 0;
     const circumference = 2 * Math.PI * 56;
     const offset = circumference - (pct / 100) * circumference;
-    const color = pct >= 70 ? '#10b981' : pct >= 50 ? '#f59e0b' : '#ef4444';
-    const answeredTotal = answers.filter(a => a !== null).length;
-
+    const color = pct >= 70 ? '#059669' : pct >= 50 ? '#d97706' : '#dc2626';
+    const answeredTotal = answers.filter(isAnswered).length;
     const scoreMessage = pct >= 90 ? 'Excellent !' : pct >= 70 ? 'Très bien !' : pct >= 50 ? 'Pas mal !' : 'Courage !';
     const showConfetti = pct >= 70;
+    const GOOD = '5,150,105'; const BAD = '220,38,38';
+    const fmt = (x) => String(x).replace('.', ',');
+    const isUe = selectedTopic?.type === 'ue';
+    const bar = BAREMES.find(b => b.id === BAREME_COMMUN) || BAREMES[0];
+    const n20 = isUe ? noteSur20(questions, answers, bar.id) : null;
+    const strat = isUe ? strategyFor(bar.id) : null;
+    const an = isUe ? analyzeAnswers(questions, answers, bar.id) : null;
+    const fmtT = (s) => (s >= 60 ? `${Math.floor(s / 60)}m${String(s % 60).padStart(2, '0')}` : `${s}s`);
 
     return (
-      <section className={`bg-slate-50 ${onBack ? 'py-10' : 'py-24 md:py-28 min-h-screen'}`}>
-        {/* Confetti */}
+      <section className={`bg-slate-50 text-[#0d0d0d] ${onBack ? 'pt-6 md:pt-10 pb-16' : 'py-24 md:py-28 min-h-screen'}`}>
         {showConfetti && (
           <div className="fixed inset-0 pointer-events-none z-50" aria-hidden="true">
             {Array.from({ length: 20 }).map((_, i) => (
-              <div
-                key={i}
-                className="absolute w-2.5 h-2.5 rounded-sm"
-                style={{
-                  left: `${Math.random() * 100}%`,
-                  top: '-5%',
-                  backgroundColor: ['#6366f1', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899'][i % 6],
-                  animation: `confettiFall ${2 + Math.random() * 2}s ease-in ${Math.random() * 1.5}s forwards`,
-                }}
-              />
+              <div key={i} className="absolute w-2.5 h-2.5 rounded-sm" style={{ left: `${Math.random() * 100}%`, top: '-5%', backgroundColor: ['#6366f1', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899'][i % 6], animation: `confettiFall ${2 + Math.random() * 2}s ease-in ${Math.random() * 1.5}s forwards` }} />
             ))}
           </div>
         )}
-
-        <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="text-center mb-8">
-            <h2 className="text-2xl md:text-3xl font-black text-gray-900 mb-2">R&eacute;sultats de l&apos;&eacute;preuve</h2>
-            <p className="text-gray-500">{subjectName} &mdash; Mode Examen</p>
-          </div>
-          {selectedTopic?.type === 'ue' && (() => {
-            const prof = getProfile(user); const bar = BAREMES.find(b => b.id === (prof.bareme || 'partiel')) || BAREMES[0];
-            const n20 = noteSur20(questions, answers, bar.id);
-            const fac = facById(prof.fac); const threshold = facExams(prof.fac)?.threshold || null;
-            const strat = strategyFor(bar.id); const an = analyzeAnswers(questions, answers, bar.id);
-            const fmt = (x) => String(x).replace('.', ',');
-            return (
-              <div className="max-w-2xl mx-auto mb-8 space-y-4">
-                <div className="bg-white border-2 border-indigo-200 rounded-2xl px-6 py-5 text-center">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400 mb-1">Note au bar&egrave;me &laquo;&nbsp;{bar.label.toLowerCase()}&nbsp;&raquo;{fac ? ` · ${fac.name}` : ''}</p>
-                  <p className="text-4xl font-black text-gray-900">{fmt(n20)}<span className="text-lg text-gray-400 font-bold"> / 20</span></p>
-                  {threshold ? (
-                    <p className={`mt-2 inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold ${n20 >= threshold ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'}`}>
-                      {n20 >= threshold ? `Au-dessus de la note-seuil (${threshold}/20) de ta fac` : `Sous la note-seuil de ta fac (${threshold}/20) : à ce niveau, l’UE serait éliminatoire`}
-                    </p>
-                  ) : null}
-                  <p className="text-xs text-gray-500 mt-2">{bar.desc} Le pourcentage ci-dessous compte les questions enti&egrave;rement justes.</p>
-                </div>
-                {an.multi > 0 && (an.over > 0 || an.missed > 0) && (
-                  <div className="bg-white border border-gray-200 rounded-2xl px-5 py-4">
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400 mb-2">O&ugrave; sont partis les points</p>
-                    <div className="grid sm:grid-cols-2 gap-3 text-sm">
-                      <div className="rounded-xl bg-rose-50 border border-rose-100 px-4 py-3"><p className="font-bold text-rose-800">{an.over} case{an.over > 1 ? 's' : ''} coch&eacute;e{an.over > 1 ? 's' : ''} en trop</p><p className="text-xs text-rose-700 mt-0.5">{an.lostToOver > 0 ? <>Sans ces cases, tu aurais gagn&eacute; <strong>{fmt(an.lostToOver)} pt{an.lostToOver > 1 ? 's' : ''}</strong> sur {questions.length}.</> : <>&Agrave; ton bar&egrave;me, elles ne t&apos;ont rien co&ucirc;t&eacute; ici.</>}</p></div>
-                      <div className="rounded-xl bg-amber-50 border border-amber-100 px-4 py-3"><p className="font-bold text-amber-800">{an.missed} proposition{an.missed > 1 ? 's' : ''} juste{an.missed > 1 ? 's' : ''} oubli&eacute;e{an.missed > 1 ? 's' : ''}</p><p className="text-xs text-amber-700 mt-0.5">{an.lostToMissed > 0 ? <>En les cochant, tu aurais gagn&eacute; <strong>{fmt(an.lostToMissed)} pt{an.lostToMissed > 1 ? 's' : ''}</strong>.</> : <>Sans effet sur ta note ici.</>}</p></div>
-                    </div>
-                    <p className="text-xs text-gray-500 mt-3">{an.perfect}/{an.multi} question{an.multi > 1 ? 's' : ''} &agrave; r&eacute;ponses multiples sans aucune discordance.</p>
-                  </div>
-                )}
-                <div className="bg-indigo-50 border border-indigo-100 rounded-2xl px-5 py-4">
-                  <p className="text-sm font-bold text-indigo-900 mb-1.5">{strat.title}</p>
-                  <ul className="space-y-1 text-[13px] text-indigo-900/80 list-disc pl-5">{strat.tips.map((t, i) => <li key={i}>{t}</li>)}</ul>
-                </div>
-              </div>
-            );
-          })()}
-
-          {/* Score circle */}
-          <div className="flex flex-col items-center justify-center mb-8">
-            <div className={`relative ${showConfetti ? 'celebrate-pulse' : ''}`}>
-              <svg className="w-36 h-36 sm:w-44 sm:h-44" viewBox="0 0 140 140">
-                <circle cx="70" cy="70" r="56" fill="none" stroke="#e5e7eb" strokeWidth="12" />
-                <circle cx="70" cy="70" r="56" fill="none" stroke={color} strokeWidth="12" strokeLinecap="round"
-                  strokeDasharray={circumference} strokeDashoffset={offset}
-                  style={{ transition: 'stroke-dashoffset 1s ease', transform: 'rotate(-90deg)', transformOrigin: '50% 50%' }} />
+        <div className="max-w-[860px] mx-auto px-4 sm:px-6 flex flex-col gap-4">
+          {/* En-tête : score */}
+          <header className="rounded-[28px] sm:rounded-[32px] px-5 py-7 sm:px-9 sm:py-8 flex flex-col sm:flex-row items-center gap-5 sm:gap-7" style={capsule(rgb, 0.1)}>
+            <div className={`relative shrink-0 ${showConfetti ? 'celebrate-pulse' : ''}`}>
+              <svg className="w-32 h-32 sm:w-36 sm:h-36" viewBox="0 0 140 140">
+                <circle cx="70" cy="70" r="56" fill="none" stroke="rgba(255,255,255,.85)" strokeWidth="12" />
+                <circle cx="70" cy="70" r="56" fill="none" stroke={color} strokeWidth="12" strokeLinecap="round" strokeDasharray={circumference} strokeDashoffset={offset} style={{ transition: 'stroke-dashoffset 1s ease', transform: 'rotate(-90deg)', transformOrigin: '50% 50%' }} />
               </svg>
               <div className="absolute inset-0 flex flex-col items-center justify-center">
-                <span className="text-3xl sm:text-4xl font-black" style={{ color }}>{pct}%</span>
-                <span className="text-xs text-gray-500">{correct}/{questions.length}</span>
+                <span className="font-jakarta text-[30px] sm:text-[34px] font-extrabold tracking-[-0.03em] leading-none" style={{ color }}>{isUe ? fmt(n20) : `${pct}%`}</span>
+                <span className="text-[12px] font-semibold text-[#6b6b73] mt-1">{isUe ? 'sur 20' : `${correct}/${questions.length}`}</span>
               </div>
             </div>
-            <p className="text-lg font-bold mt-3" style={{ color }}>{scoreMessage}</p>
-          </div>
+            <div className="min-w-0 text-center sm:text-left flex flex-col gap-1.5">
+              <p className={`${KICK} truncate`} style={{ color: `rgb(${rgb})` }}>{subjectName} &middot; &Eacute;preuve</p>
+              <h1 className={H1}>{scoreMessage}</h1>
+              <p className="m-0 text-[14.5px] text-[#45454d]">{correct} bonne{correct > 1 ? 's' : ''} r&eacute;ponse{correct > 1 ? 's' : ''} sur {questions.length}{isUe ? ` (${pct} %)` : ''} &middot; {minutes} min {String(seconds).padStart(2, '0')} s &middot; {answeredTotal}/{questions.length} r&eacute;pondues</p>
+            </div>
+          </header>
 
-          {/* Stats grid */}
-          <div className="grid grid-cols-3 gap-3 mb-8">
-            <div className="bg-white rounded-xl px-4 py-3 text-center border border-gray-100">
-              <p className="text-base font-bold text-gray-900">{subjectName}</p>
-              <p className="text-xs text-gray-500">Mati&egrave;re</p>
+          {/* Note au barème (épreuve par UE) */}
+          {isUe && (
+            <div className="rounded-[24px] bg-white p-5 sm:p-6 flex flex-col gap-4" style={ring(0.08)}>
+              <p className="m-0 text-[13px] text-[#6b6b73]"><strong className="text-[#0d0d0d]">Bar&egrave;me {bar.label.toLowerCase()}.</strong> {bar.desc} Le pourcentage compte les questions enti&egrave;rement justes.</p>
+              {an.multi > 0 && (an.over > 0 || an.missed > 0) && (
+                <div className="grid sm:grid-cols-2 gap-2.5">
+                  <div className="rounded-[18px] px-4 py-3" style={{ background: 'rgba(220,38,38,.06)' }}>
+                    <p className="m-0 text-[14px] font-bold text-red-800">{an.over} case{an.over > 1 ? 's' : ''} coch&eacute;e{an.over > 1 ? 's' : ''} en trop</p>
+                    <p className="m-0 mt-0.5 text-[12.5px] text-red-700">{an.lostToOver > 0 ? <>Sans elles, <strong>+{fmt(an.lostToOver)} pt{an.lostToOver > 1 ? 's' : ''}</strong> sur {questions.length}.</> : <>Sans effet sur ta note ici.</>}</p>
+                  </div>
+                  <div className="rounded-[18px] px-4 py-3" style={{ background: 'rgba(217,119,6,.08)' }}>
+                    <p className="m-0 text-[14px] font-bold text-amber-800">{an.missed} proposition{an.missed > 1 ? 's' : ''} juste{an.missed > 1 ? 's' : ''} oubli&eacute;e{an.missed > 1 ? 's' : ''}</p>
+                    <p className="m-0 mt-0.5 text-[12.5px] text-amber-700">{an.lostToMissed > 0 ? <>En les cochant, <strong>+{fmt(an.lostToMissed)} pt{an.lostToMissed > 1 ? 's' : ''}</strong>.</> : <>Sans effet sur ta note ici.</>}</p>
+                  </div>
+                </div>
+              )}
+              <div className="rounded-[18px] px-4 py-3.5" style={{ background: `rgba(${rgb},.07)` }}>
+                <p className="m-0 text-[13.5px] font-bold" style={{ color: `rgb(${rgb})` }}>{strat.title}</p>
+                <ul className="m-0 mt-1.5 space-y-1 text-[13px] text-[#45454d] list-disc pl-5">{strat.tips.map((t, i) => <li key={i}>{t}</li>)}</ul>
+              </div>
             </div>
-            <div className="bg-white rounded-xl px-4 py-3 text-center border border-gray-100">
-              <p className="text-base font-bold text-gray-900">{minutes}m {seconds.toString().padStart(2, '0')}s</p>
-              <p className="text-xs text-gray-500">Dur&eacute;e</p>
-            </div>
-            <div className="bg-white rounded-xl px-4 py-3 text-center border border-gray-100">
-              <p className="text-base font-bold text-gray-900">{answeredTotal}/{questions.length}</p>
-              <p className="text-xs text-gray-500">R&eacute;pondues</p>
-            </div>
+          )}
+
+          {/* Actions */}
+          <div className="flex flex-col sm:flex-row gap-2">
+            <button onClick={() => setView('modeChoice')} className={`${BLACK} sm:flex-1`}><Spark /> Nouvelle &eacute;preuve</button>
+            {onBack
+              ? <button onClick={onBack} className={`${PILL} h-12 sm:flex-1`} style={ring(0.1)}>Retour au tableau de bord</button>
+              : <button onClick={() => setView('hero')} className={`${PILL} h-12 sm:flex-1`} style={ring(0.1)}>Retour &agrave; l&rsquo;accueil</button>}
           </div>
 
           {/* Correction */}
-          <div className="bg-white rounded-2xl border-2 border-gray-200 p-6 mb-8">
-            <div className="flex items-center justify-between mb-1">
-              <button onClick={() => setCorrectionOpen(!correctionOpen)} className="flex items-center gap-2 group">
-                <h3 className="font-bold text-gray-900 text-lg">Correction d&eacute;taill&eacute;e</h3>
-                <svg className={`w-5 h-5 text-gray-400 transition-transform duration-300 ${correctionOpen ? 'rotate-180' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="m19.5 8.25-7.5 7.5-7.5-7.5" /></svg>
-              </button>
-            </div>
+          <div className="rounded-[28px] bg-white p-5 sm:p-6" style={ring(0.08)}>
+            <button onClick={() => setCorrectionOpen(!correctionOpen)} className="w-full flex items-center justify-between gap-3 text-left">
+              <span>
+                <span className="block font-jakarta text-[19px] font-extrabold tracking-[-0.02em]">Correction d&eacute;taill&eacute;e</span>
+                <span className="block text-[12.5px] text-[#8a8a93] mt-0.5">{correct} juste{correct > 1 ? 's' : ''} &middot; {questions.length - correct} &agrave; revoir</span>
+              </span>
+              <span className="w-9 h-9 rounded-full grid place-items-center shrink-0 bg-[hsl(0_0%_95%)]">
+                <svg className={`w-4 h-4 transition-transform duration-300 ${correctionOpen ? 'rotate-180' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.3"><path strokeLinecap="round" strokeLinejoin="round" d="m19.5 8.25-7.5 7.5-7.5-7.5" /></svg>
+              </span>
+            </button>
             <div className={`correction-collapse ${correctionOpen ? 'open' : ''}`}>
-              <div className="space-y-4 pt-4">
-                {details.map((d, i) => (
-                  <div key={i} className={`p-4 rounded-xl border ${d.isCorrect ? 'border-green-200 bg-green-50/50' : 'border-red-200 bg-red-50/50'}`}>
-                    <div className="flex items-start gap-3">
-                      <div className={`w-6 h-6 rounded-full ${d.isCorrect ? 'bg-green-500' : 'bg-red-500'} flex items-center justify-center shrink-0 mt-0.5`}>
-                        {d.isCorrect ? (
-                          <svg className="w-3.5 h-3.5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="3"><path strokeLinecap="round" strokeLinejoin="round" d="m4.5 12.75 6 6 9-13.5" /></svg>
-                        ) : (
-                          <svg className="w-3.5 h-3.5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="3"><path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" /></svg>
-                        )}
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-start justify-between gap-2">
-                          <p className="text-sm font-bold text-gray-900">Q{i + 1}. {d.question.question}</p>
-                          {questionTimesRef.current[i] != null && (
-                            <span className="shrink-0 text-[10px] font-bold text-gray-400 bg-white border border-gray-200 rounded-full px-2 py-0.5" title="Temps passé sur cette question">
-                              ⏱ {questionTimesRef.current[i] >= 60 ? `${Math.floor(questionTimesRef.current[i] / 60)}m${String(questionTimesRef.current[i] % 60).padStart(2, '0')}` : `${questionTimesRef.current[i]}s`}
-                            </span>
-                          )}
+              <div className="flex flex-col gap-2.5 pt-4">
+                {details.map((d, i) => {
+                  const c = d.isCorrect ? GOOD : BAD;
+                  const goodTxt = d.correctIndices.map(j => d.question.options[j].text).join(' + ');
+                  const yourTxt = Array.isArray(d.selected)
+                    ? (d.selected.length ? d.selected.map(j => d.question.options[j].text).join(' + ') : null)
+                    : (d.selected != null ? d.question.options[d.selected].text : null);
+                  const tsec = questionTimesRef.current[i];
+                  return (
+                    <div key={i} className="rounded-[20px] p-4" style={{ background: `rgba(${c},.05)`, boxShadow: `inset 0 0 0 1px rgba(${c},.18)` }}>
+                      <div className="flex items-start gap-3">
+                        <span className="w-7 h-7 rounded-[9px] grid place-items-center shrink-0 text-white" style={{ background: `rgb(${c})` }}>{d.isCorrect ? <Check className="w-3.5 h-3.5" /> : <Cross className="w-3.5 h-3.5" />}</span>
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-start justify-between gap-2">
+                            <p className="m-0 text-[14px] font-bold leading-snug">Q{i + 1}. {d.question.question}</p>
+                            {tsec != null && <span className="shrink-0 h-6 px-2 rounded-full inline-flex items-center text-[10.5px] font-bold text-[#8a8a93] bg-white" title="Temps passé sur cette question">⏱ {fmtT(tsec)}</span>}
+                          </div>
+                          {(d.question.coursTitle || d.question.source) && <p className="m-0 mt-1 text-[11.5px] font-semibold text-[#8a8a93] truncate">{[d.question.coursTitle, d.question.source].filter(Boolean).join(' · ')}</p>}
+                          <p className="m-0 mt-1.5 text-[12.5px]" style={{ color: yourTxt != null ? `rgb(${c})` : '#6b6b73' }}>
+                            {d.question.multi && <span className="inline-block bg-white rounded px-1.5 py-0.5 text-[9.5px] font-bold mr-1 align-middle" style={{ boxShadow: 'inset 0 0 0 1px currentColor' }}>R&Eacute;PONSES MULTIPLES</span>}
+                            {yourTxt != null ? <>Ta r&eacute;ponse&nbsp;: <strong>{yourTxt}</strong>{!d.isCorrect && <> &mdash; Bonne r&eacute;ponse&nbsp;: <strong>{goodTxt}</strong></>}</> : <>Non r&eacute;pondue &mdash; Bonne r&eacute;ponse&nbsp;: <strong>{goodTxt}</strong></>}
+                          </p>
+                          {d.question.explanation && <p className="m-0 mt-2 text-[12.5px] text-[#45454d] leading-relaxed">{d.question.explanation}</p>}
                         </div>
-                        {(() => {
-                          const goodTxt = d.correctIndices.map(j => d.question.options[j].text).join(' + ');
-                          const yourTxt = Array.isArray(d.selected)
-                            ? (d.selected.length ? d.selected.map(j => d.question.options[j].text).join(' + ') : null)
-                            : (d.selected != null ? d.question.options[d.selected].text : null);
-                          return yourTxt != null ? (
-                            <p className={`text-xs mt-1 ${d.isCorrect ? 'text-green-700' : 'text-red-700'}`}>
-                              {d.question.multi && <span className="inline-block bg-white border border-current rounded px-1.5 py-0.5 text-[9px] font-bold mr-1 align-middle">RÉPONSES MULTIPLES</span>}
-                              Votre r&eacute;ponse : <strong>{yourTxt}</strong>
-                              {!d.isCorrect && <> &mdash; Bonne r&eacute;ponse : <strong>{goodTxt}</strong></>}
-                            </p>
-                          ) : (
-                            <p className="text-xs mt-1 text-gray-500">Non r&eacute;pondue &mdash; Bonne r&eacute;ponse : <strong>{goodTxt}</strong></p>
-                          );
-                        })()}
-                        <p className="text-xs text-gray-600 mt-2 leading-relaxed">{d.question.explanation}</p>
                       </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
-          </div>
-
-          {/* Action buttons */}
-          <div className="flex flex-col sm:flex-row gap-3 justify-center">
-            <button onClick={() => setView('modeChoice')} className="px-6 py-3 bg-primary-600 text-white font-bold rounded-xl hover:bg-primary-700 transition-colors flex items-center justify-center gap-2">
-              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M9.813 15.904 9 18.75l-.813-2.846a4.5 4.5 0 0 0-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 0 0 3.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 0 0 3.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 0 0-3.09 3.09Z" /></svg>
-              Nouvelle &eacute;preuve
-            </button>
-            {onBack ? (
-              <button onClick={onBack} className="px-6 py-3 bg-white text-gray-700 font-bold rounded-xl border-2 border-gray-200 hover:border-primary-300 transition-colors flex items-center justify-center gap-2">
-                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M10.5 19.5 3 12m0 0 7.5-7.5M3 12h18" /></svg>
-                Retour au tableau de bord
-              </button>
-            ) : (
-              <button onClick={() => setView('hero')} className="px-6 py-3 bg-white text-gray-700 font-bold rounded-xl border-2 border-gray-200 hover:border-primary-300 transition-colors">
-                Retour &agrave; l&apos;accueil
-              </button>
-            )}
           </div>
         </div>
       </section>

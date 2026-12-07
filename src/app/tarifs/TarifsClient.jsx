@@ -7,53 +7,50 @@ import { usePremium } from '@/contexts/PremiumContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { PROMO, HEADLINE, isPromoActive, promoDaysLeft } from '@/lib/promo';
 
-function FaqItem({ question, answer }) {
-  const [open, setOpen] = useState(false);
+/* Page Tarifs : deux formules côte à côte (Découverte / Premium), le rythme de paiement
+   se choisit d'un geste. Même langage que l'accueil : cartes blanches, carte noire, pastilles. */
 
-  return (
-    <div className="bg-white rounded-2xl border border-gray-200">
-      <button onClick={() => setOpen(!open)} className="w-full flex items-center justify-between px-6 py-5 text-left">
-        <span className="text-base font-semibold text-gray-900">{question}</span>
-        <svg className={`faq-chevron w-5 h-5 text-gray-400 shrink-0 ml-4 ${open ? 'open' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="m19.5 8.25-7.5 7.5-7.5-7.5" /></svg>
-      </button>
-      <div className={`faq-answer px-6 text-sm text-gray-600 leading-relaxed ${open ? 'open' : ''}`}>
-        {answer}
-      </div>
-    </div>
-  );
-}
+const Check = ({ className = 'w-4 h-4' }) => (
+  <svg className={`${className} shrink-0`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.6" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" d="m4.5 12.75 6 6 9-13.5" /></svg>
+);
+const Cross = ({ className = 'w-4 h-4' }) => (
+  <svg className={`${className} shrink-0`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.4" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" /></svg>
+);
+const Arrow = ({ className = 'w-4 h-4' }) => (
+  <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.4" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" d="M13.5 4.5 21 12m0 0-7.5 7.5M21 12H3" /></svg>
+);
 
-function CheckIcon() {
-  return (
-    <svg className="w-4 h-4 text-green-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5"><path strokeLinecap="round" strokeLinejoin="round" d="m4.5 12.75 6 6 9-13.5" /></svg>
-  );
-}
-
-function CrossIcon() {
-  return (
-    <svg className="w-4 h-4 text-gray-300 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5"><path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" /></svg>
-  );
-}
-
-function PremiumCheckIcon() {
-  return (
-    <svg className="w-4 h-4 text-accent-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5"><path strokeLinecap="round" strokeLinejoin="round" d="m4.5 12.75 6 6 9-13.5" /></svg>
-  );
-}
-
-// Tarifs Premium (TTC). Annuel : 89,99 € au lieu de 12 × 12,99 € = 155,88 €, soit -42 %.
+// Tarifs Premium (TTC). Annuel : 119,88 € (9,99 €/mois) au lieu de 12 × 19,99 € = 239,88 €, soit -50 %.
 const PREMIUM_PRICING = {
-  monthly: { display: '12,99', suffix: '/mois', note: 'sans engagement, annulable à tout moment' },
-  yearly: { display: '7,50', suffix: '/mois', strike: '12,99', badge: '-42 %', note: 'facturé 89,99 € par an, soit 65,89 € d’économie' },
+  monthly: { display: '19,99', suffix: '/mois', note: 'Sans engagement, annulable à tout moment.' },
+  yearly: { display: '9,99', suffix: '/mois', strike: '19,99', note: 'Facturé 119,88 € par an, soit 120 € d’économie.' },
 };
 
+const FREE_FEATURES = [
+  [true, <><strong>50 QCM corrigés</strong>{' '}par jour</>],
+  [true, <><strong>1 cours importé</strong>, avec ses QCM et ses fiches mémo</>],
+  [true, <>Toutes les fiches de révision</>],
+  [true, <>Tableau de bord, Pico et ta série</>],
+  [true, <>Objectifs de la semaine</>],
+  [false, <>Cours complets</>],
+  [false, <>Examens blancs</>],
+  [false, <>QCM illimités</>],
+];
+
 const PREMIUM_FEATURES = [
-  <span key="q"><strong className="text-current">QCM illimit&eacute;s</strong> g&eacute;n&eacute;r&eacute;s par IA</span>,
-  <span key="p">Pile «&nbsp;&Agrave; consolider&nbsp;» — <strong className="text-current">r&eacute;p&eacute;tition espac&eacute;e</strong></span>,
-  <span key="e"><strong className="text-current">Examens blancs</strong> format concours (40 q / 60 min)</span>,
-  <span key="c"><strong className="text-current">Cours complets</strong> + fiches PDF</span>,
-  <span key="o"><strong className="text-current">Progression &amp; Objectifs</strong></span>,
-  <span key="g">Pico, XP, d&eacute;fis &amp; s&eacute;rie</span>,
+  <><strong>Jusqu&apos;à 70 cours importés</strong>, en photo ou en PDF</>,
+  <><strong>QCM et fiches mémo</strong>{' '}tirés de tes cours</>,
+  <><strong>QCM illimités</strong>{' '}sur les 9 UE</>,
+  <><strong>Examens blancs</strong>{' '}chronométrés, notés sur 20</>,
+  <>Pile « À consolider » de tes erreurs</>,
+  <>Cours complets et fiches en PDF</>,
+];
+
+const FAQ = [
+  ['Que comprend le plan gratuit ?', '50 QCM corrigés par jour, toutes les fiches de révision et un cours importé, sans limite de temps. Les cours complets, les examens blancs et les QCM illimités sont réservés à Premium.'],
+  ['Le plan gratuit permet-il d’importer mes cours ?', 'Oui : tu peux importer un cours, et t’entraîner dessus avec ses QCM et ses fiches mémo. Ses QCM comptent dans tes 50 QCM du jour. Avec Premium, tu en gardes jusqu’à 70, et les QCM sont illimités.'],
+  ['Puis-je passer du mensuel à l’annuel (et inversement) ?', 'Oui, à tout moment depuis « Gérer mon abonnement » dans ton tableau de bord. Le changement prend effet immédiatement et la facturation est ajustée au prorata.'],
+  ['Y a-t-il un engagement de durée ?', 'Non, aucun engagement. Tu peux résilier en 2 clics depuis ton tableau de bord. Ton accès reste actif jusqu’à la fin de la période payée.'],
 ];
 
 export default function TarifsPage() {
@@ -62,29 +59,24 @@ export default function TarifsPage() {
   // Évalué dès le rendu : évite d'afficher un instant le prix plein avant le prix promo
   const [promo] = useState(() => (isPromoActive() ? { days: promoDaysLeft() } : null));
   const [loadingPlan, setLoadingPlan] = useState(null);
+  const [period, setPeriod] = useState('yearly');
 
-  const handleSubscribe = async (plan, period) => {
-    track('checkout_open', { plan, period, promo: !!promo, loggedIn: !!user });
+  const handleSubscribe = async (plan, per) => {
+    track('checkout_open', { plan, period: per, promo: !!promo, loggedIn: !!user });
     if (!user) {
       window.location.href = '/connexion?redirect=/tarifs';
       return;
     }
-    setLoadingPlan(`${plan}-${period}`);
+    setLoadingPlan(`${plan}-${per}`);
     try {
       const res = await fetch('/api/stripe/checkout', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${accessToken}`,
-        },
-        body: JSON.stringify({ plan, period }),
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${accessToken}` },
+        body: JSON.stringify({ plan, period: per }),
       });
       const data = await res.json();
-      if (data.url) {
-        window.location.href = data.url;
-      } else {
-        alert(data.error || 'Erreur lors de la création du paiement');
-      }
+      if (data.url) window.location.href = data.url;
+      else alert(data.error || 'Erreur lors de la création du paiement');
     } catch {
       alert('Erreur réseau, veuillez réessayer.');
     } finally {
@@ -95,261 +87,161 @@ export default function TarifsPage() {
   const handlePortal = async () => {
     setLoadingPlan('portal');
     try {
-      const res = await fetch('/api/stripe/portal', {
-        method: 'POST',
-        headers: { 'Authorization': `Bearer ${accessToken}` },
-      });
+      const res = await fetch('/api/stripe/portal', { method: 'POST', headers: { 'Authorization': `Bearer ${accessToken}` } });
       const data = await res.json();
-      if (data.url) {
-        window.location.href = data.url;
-      }
+      if (data.url) window.location.href = data.url;
     } catch {
       alert('Erreur réseau, veuillez réessayer.');
     } finally {
       setLoadingPlan(null);
     }
   };
-  const isPaidTier = tier === 'essentiel' || tier === 'premium+';
 
-  /* Carte Premium (mensuel ou annuel). `dark` = formule recommandée. */
-  const PremiumCard = ({ period, dark = false }) => {
-    const pr = PREMIUM_PRICING[period];
-    const loading = loadingPlan === `premium+-${period}`;
-    return (
-      <div className={`pricing-card rounded-2xl p-6 md:p-7 h-full flex flex-col relative ${dark ? 'popular bg-gradient-to-br from-gray-900 to-gray-800 border-2 border-primary-500 text-white shadow-xl shadow-primary-500/20' : 'bg-white border-2 border-indigo-200 text-gray-900'}`}>
-        {dark && (
-          <div className="absolute -top-3 left-1/2 -translate-x-1/2 px-4 py-1 text-white text-xs font-bold rounded-full whitespace-nowrap" style={{ background: 'linear-gradient(135deg, #4f46e5, #7c3aed)' }}>
-            Recommand&eacute; · le plus &eacute;conomique
-          </div>
-        )}
-        <div className={`w-12 h-12 rounded-xl flex items-center justify-center mb-5 ${dark ? 'bg-accent-500/20' : 'bg-indigo-50'}`}>
-          <svg className={`w-6 h-6 ${dark ? 'text-accent-400' : 'text-indigo-600'}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M9.813 15.904 9 18.75l-.813-2.846a4.5 4.5 0 0 0-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 0 0 3.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 0 0 3.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 0 0-3.09 3.09Z" /></svg>
-        </div>
-        <div className="mb-5">
-          <h3 className="text-lg font-bold">Premium {period === 'yearly' ? 'annuel' : 'mensuel'}</h3>
-          <p className={`text-sm mt-1 ${dark ? 'text-gray-400' : 'text-gray-500'}`}>{period === 'yearly' ? 'Tout illimit\u00e9, jusqu\u2019au concours' : 'Tout illimit\u00e9, mois par mois'}</p>
-        </div>
-        <div className="mb-1 flex items-baseline flex-wrap gap-x-2">
-          {pr.strike && <span className={`text-lg line-through ${dark ? 'text-gray-500' : 'text-gray-400'}`}>{pr.strike}&euro;</span>}
-          <span className="text-4xl font-black">{pr.display}&euro;</span>
-          <span className={`text-sm ${dark ? 'text-gray-400' : 'text-gray-500'}`}>{pr.suffix}</span>
-          {pr.badge && <span className={`inline-flex px-2 py-0.5 text-xs font-bold rounded-full ${dark ? 'bg-emerald-500/20 text-emerald-400' : 'bg-emerald-100 text-emerald-700'}`}>{pr.badge}</span>}
-        </div>
-        <p className={`text-xs mb-5 ${dark ? 'text-gray-500' : 'text-gray-500'}`}>{pr.note}</p>
-        {isLoaded && isPaidTier ? (
-          <>
-            <button className={`block w-full py-3 text-center font-bold rounded-xl mb-2 cursor-default ${dark ? 'bg-accent-500 text-white' : 'bg-indigo-100 text-indigo-700'}`}>Premium activ&eacute; &#10003;</button>
-            <button onClick={handlePortal} disabled={loadingPlan === 'portal'} className={`block w-full py-2 text-center text-xs transition-colors mb-5 ${dark ? 'text-gray-400 hover:text-white' : 'text-gray-500 hover:text-gray-900'}`}>
-              {loadingPlan === 'portal' ? 'Chargement...' : 'G\u00e9rer mon abonnement \u2192'}
-            </button>
-          </>
-        ) : (
-          <button
-            onClick={() => handleSubscribe('premium+', period)}
-            disabled={loading}
-            className={`block w-full py-3 text-center font-bold rounded-xl transition-opacity hover:opacity-90 mb-5 disabled:opacity-60 disabled:cursor-not-allowed ${dark ? 'text-white shadow-lg shadow-indigo-900/40' : 'text-indigo-700 bg-indigo-50 border border-indigo-200 hover:bg-indigo-100'}`}
-            style={dark ? { background: 'linear-gradient(135deg, #4f46e5, #7c3aed)' } : undefined}
-          >
-            {loading ? 'Chargement...' : period === 'yearly' ? 'Passer Premium \u00e0 l\u2019ann\u00e9e' : 'Passer Premium au mois'}
-          </button>
-        )}
-        <div className={`border-t pt-5 mt-auto ${dark ? 'border-gray-700' : 'border-gray-100'}`}>
-          <ul className="space-y-3">
-            {PREMIUM_FEATURES.map((f, i) => (
-              <li key={i} className={`flex items-center gap-2 text-sm ${dark ? 'text-gray-300' : 'text-gray-600'}`}>
-                {dark ? <PremiumCheckIcon /> : <CheckIcon />}
-                <span className={dark ? '[&_strong]:text-white' : '[&_strong]:text-gray-900'}>{f}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      </div>
-    );
-  };
+  const isPaidTier = tier === 'essentiel' || tier === 'premium+';
+  const pr = PREMIUM_PRICING[period];
+  const loading = loadingPlan === `premium+-${period}`;
 
   return (
-    <>
-      {/* Hero (compact) */}
-      <section className="gradient-hero noise-overlay dot-grid pt-24 pb-8 md:pt-28 md:pb-10 relative overflow-hidden">
-        <div className="blob-1"></div>
-        <div className="blob-2"></div>
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10 text-center">
-          <div className="inline-flex items-center gap-2 bg-white/80 backdrop-blur px-3.5 py-1.5 rounded-full border border-violet-200 mb-4">
-            <span className="text-sm leading-none">💎</span>
-            <span className="text-xs font-semibold text-violet-700">Un seul Premium, deux rythmes de paiement</span>
-          </div>
-          <h1 className="text-3xl sm:text-4xl md:text-5xl font-black text-gray-900 leading-[1.1] mb-4">
-            Tout illimit&eacute;, <span className="tarif-gradient-text">un seul prix</span>
+    <div className="bg-white text-slate-900">
+      {/* En-tête */}
+      <section className="pt-28 pb-10 md:pt-36 md:pb-12 bg-gradient-to-b from-[#eef2ff] via-white to-white">
+        <div className="max-w-3xl mx-auto px-4 sm:px-6 text-center">
+          <p className="m-0 text-[12px] font-extrabold uppercase tracking-[0.08em] text-indigo-600">Tarifs</p>
+          <h1 className="mt-3 font-jakarta text-[38px] sm:text-[52px] font-extrabold tracking-[-0.04em] leading-[1.04]">
+            Gratuit pour commencer,<br className="sm:hidden" /> Premium pour tout.
           </h1>
-          <p className="text-base md:text-lg text-gray-600 leading-relaxed max-w-2xl mx-auto">
-            Mensuel ou annuel, sans engagement, annulable &agrave; tout moment — et{' '}
-            <strong className="text-gray-900">7 jours de Premium offerts</strong>{' '}
-            &agrave; l&apos;inscription, sans carte bancaire.
+          <p className="mt-5 text-[17px] text-slate-500 leading-relaxed max-w-xl mx-auto">
+            Le plan gratuit te donne{' '}<strong className="text-slate-900">50 QCM corrigés par jour</strong>, sans carte bancaire. Premium se prend au mois ou à l&apos;année, sans engagement.
           </p>
 
-          {/* Bandeau offre de rentrée */}
           {promo && (
-            <div
-              className="mt-6 inline-flex flex-wrap items-center justify-center gap-x-3 gap-y-2 rounded-2xl px-5 py-3.5 text-white shadow-xl shadow-indigo-500/25"
-              style={{ background: 'linear-gradient(135deg, #1e1b4b, #4f46e5 60%, #7c3aed)' }}
-            >
-              <span className="inline-flex items-center gap-1.5 bg-amber-300 text-indigo-950 rounded-full px-3 py-1 text-xs font-black">
-                🎓 {PROMO.discountLabel}{' '}&Agrave; VIE
-              </span>
-              <span className="text-sm font-semibold">
-                Offre de rentr&eacute;e — d&egrave;s {HEADLINE.perMonth} &euro;/mois en annuel, remise
-                conserv&eacute;e tant que tu restes abonn&eacute;
-              </span>
-              <span className="text-xs font-bold text-amber-200">
-                Jusqu&apos;au {PROMO.endsAt.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })} · J-{promo.days}
-              </span>
-            </div>
+            <p className="mt-6 inline-flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 rounded-full bg-[#141414] text-white pl-2 pr-5 py-2 text-[13.5px] font-semibold">
+              <span className="rounded-full bg-amber-300 text-slate-900 px-3 py-1 text-[12px] font-extrabold">{PROMO.discountLabel}{' '}à vie</span>
+              Dès {HEADLINE.perMonth} €/mois en annuel · jusqu&apos;au {PROMO.endsAt.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}
+            </p>
           )}
+
+          {/* Rythme de paiement */}
+          <div className="mt-8 inline-flex p-1 rounded-full bg-white" style={{ boxShadow: 'inset 0 0 0 1px rgba(0,0,0,.09)' }} role="group" aria-label="Rythme de paiement">
+            {[['monthly', 'Mensuel'], ['yearly', 'Annuel']].map(([v, l]) => (
+              <button key={v} onClick={() => setPeriod(v)} aria-pressed={period === v}
+                className={`h-11 px-6 rounded-full text-[14px] font-bold inline-flex items-center gap-2 transition-colors ${period === v ? 'bg-[#141414] text-white' : 'text-slate-600 hover:text-slate-900'}`}>
+                {l}
+                {v === 'yearly' && <span className={`rounded-full px-2 py-0.5 text-[11.5px] font-extrabold ${period === v ? 'bg-emerald-400 text-slate-900' : 'bg-emerald-100 text-emerald-700'}`}>-50 %</span>}
+              </button>
+            ))}
+          </div>
         </div>
       </section>
 
-      {/* Pricing Cards */}
-      <section id="formules" className="py-16 md:py-20 -mt-8">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
-
-          <div className="grid md:grid-cols-3 gap-5 max-w-6xl mx-auto items-stretch pt-3">
-
-            {/* FREE */}
-            <div className="pricing-card bg-white rounded-2xl border-2 border-gray-200 p-6 md:p-7 h-full">
-              <div className="w-12 h-12 bg-gray-100 rounded-xl flex items-center justify-center mb-5">
-                <svg className="w-6 h-6 text-gray-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M2.036 12.322a1.012 1.012 0 0 1 0-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178Z" /><path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" /></svg>
-              </div>
-              <div className="mb-5">
-                <h3 className="text-lg font-bold text-gray-900">D&eacute;couverte</h3>
-                <p className="text-sm text-gray-500 mt-1">Pour tester la plateforme</p>
-              </div>
-              <div className="mb-5">
-                <span className="text-4xl font-black text-gray-900">Gratuit</span>
-              </div>
+      {/* Formules */}
+      <section id="formules" className="pb-16 md:pb-20">
+        <div className="max-w-4xl mx-auto px-4 sm:px-6 grid md:grid-cols-[0.85fr_1.15fr] gap-4 items-stretch">
+          {/* Découverte */}
+          <div className="rounded-[28px] bg-white p-7 sm:p-8 flex flex-col" style={{ boxShadow: 'inset 0 0 0 1px rgba(0,0,0,.09)' }}>
+            <p className="m-0 font-jakarta text-[20px] font-extrabold tracking-[-0.02em]">Découverte</p>
+            <p className="m-0 mt-1 text-[14px] text-slate-500">Pour essayer, à ton rythme.</p>
+            <p className="m-0 mt-6 font-jakarta text-[44px] font-extrabold tracking-[-0.04em] leading-none">0 €</p>
+            <p className="m-0 mt-2 text-[13px] text-slate-500">Pour toujours.</p>
+            <div className="mt-6">
               {isLoaded && tier === 'gratuit' ? (
-                <button className="block w-full py-3 text-center bg-gray-200 text-gray-700 font-bold rounded-xl mb-2 cursor-default">
-                  Plan actuel &#10003;
-                </button>
-              ) : isLoaded && user ? (
-                <Link
-                  href="/dashboard"
-                  className="block w-full py-3 text-center bg-gray-100 text-gray-700 font-bold rounded-xl hover:bg-gray-200 transition-colors mb-2"
-                >
-                  Tableau de bord →
-                </Link>
+                <span className="h-12 w-full rounded-full bg-slate-100 text-slate-500 text-[14px] font-bold inline-flex items-center justify-center gap-2"><Check /> Plan actuel</span>
               ) : (
-                <Link
-                  href="/inscription"
-                  className="block w-full py-3 text-center bg-gray-100 text-gray-700 font-bold rounded-xl hover:bg-gray-200 transition-colors mb-2"
-                >
-                  Commencer gratuitement
+                <Link href={isLoaded && user ? '/dashboard' : '/inscription'}
+                  className="h-12 w-full rounded-full bg-white text-slate-900 text-[14px] font-bold inline-flex items-center justify-center gap-2 hover:bg-slate-50 transition-colors" style={{ boxShadow: 'inset 0 0 0 1px rgba(0,0,0,.14)' }}>
+                  {isLoaded && user ? 'Mon tableau de bord' : 'Commencer gratuitement'} <Arrow />
                 </Link>
               )}
-              <div className="mb-3" />
-              <div className="border-t border-gray-100 pt-5">
-                <ul className="space-y-3">
-                  <li className="flex items-center gap-2 text-sm text-gray-600">
-                    <CheckIcon />
-                    <span><strong>7 jours de Premium offerts</strong>{' '}&agrave; l&apos;inscription</span>
-                  </li>
-                  <li className="flex items-center gap-2 text-sm text-gray-600">
-                    <CheckIcon />
-                    1 QCM par jour, corrections d&eacute;taill&eacute;es
-                  </li>
-                  <li className="flex items-center gap-2 text-sm text-gray-600">
-                    <CheckIcon />
-                    <span><strong>Toutes les fiches</strong> accessibles</span>
-                  </li>
-                  <li className="flex items-center gap-2 text-sm text-gray-600">
-                    <CheckIcon />
-                    Dashboard, Pico, XP &amp; s&eacute;rie &#128293;
-                  </li>
-                  <li className="flex items-center gap-2 text-sm text-gray-400">
-                    <CrossIcon />
-                    QCM illimit&eacute;s g&eacute;n&eacute;r&eacute;s par IA
-                  </li>
-                  <li className="flex items-center gap-2 text-sm text-gray-400">
-                    <CrossIcon />
-                    Cours complets &amp; fiches PDF
-                  </li>
-                  <li className="flex items-center gap-2 text-sm text-gray-400">
-                    <CrossIcon />
-                    Examens blancs format concours
-                  </li>
-                  <li className="flex items-center gap-2 text-sm text-gray-400">
-                    <CrossIcon />
-                    Progression &amp; Objectifs
-                  </li>
-                </ul>
+            </div>
+            <ul className="m-0 mt-7 p-0 list-none flex flex-col gap-3 text-[14px] leading-snug">
+              {FREE_FEATURES.map(([ok, f], i) => (
+                <li key={i} className={`flex items-start gap-2.5 ${ok ? 'text-slate-700 [&_strong]:text-slate-900' : 'text-slate-400'}`}>
+                  <span className={`mt-px w-5 h-5 rounded-full grid place-items-center ${ok ? 'bg-emerald-50 text-emerald-600' : 'bg-slate-100 text-slate-400'}`}>{ok ? <Check className="w-3 h-3" /> : <Cross className="w-3 h-3" />}</span>
+                  <span>{f}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          {/* Premium */}
+          <div className="relative max-md:order-first rounded-[28px] bg-[#141414] text-white p-7 sm:p-8 flex flex-col overflow-hidden">
+            <div className="absolute -top-24 -right-24 w-72 h-72 rounded-full bg-indigo-500/30 blur-3xl pointer-events-none" aria-hidden="true" />
+            <div className="relative flex flex-col flex-1">
+              <div className="flex items-center justify-between gap-3">
+                <p className="m-0 font-jakarta text-[20px] font-extrabold tracking-[-0.02em]">Premium</p>
+                {period === 'yearly' && <span className="rounded-full bg-white/10 px-3 py-1 text-[12px] font-bold text-white/80">Le plus économique</span>}
               </div>
-            </div>
+              <p className="m-0 mt-1 text-[14px] text-white/55">{period === 'yearly' ? 'QCM illimités, jusqu’au concours.' : 'QCM illimités, mois par mois.'}</p>
+              <p className="m-0 mt-6 flex items-baseline flex-wrap gap-x-2">
+                {pr.strike && <span className="text-[20px] font-bold text-white/35 line-through">{pr.strike} €</span>}
+                <span className="font-jakarta text-[44px] font-extrabold tracking-[-0.04em] leading-none">{pr.display} €</span>
+                <span className="text-[15px] font-semibold text-white/55">{pr.suffix}</span>
+              </p>
+              <p className="m-0 mt-2 text-[13px] text-white/55">{pr.note}</p>
 
-            {/* PREMIUM mensuel */}
-            <PremiumCard period="monthly" />
-
-            {/* PREMIUM annuel — recommandé */}
-            <div className="relative">
-              <div className="absolute -inset-2.5 rounded-3xl opacity-30 blur-2xl pointer-events-none" style={{ background: 'linear-gradient(135deg, #4f46e5, #7c3aed)' }}></div>
-              <div className="relative h-full"><PremiumCard period="yearly" dark /></div>
-            </div>
-          </div>
-
-          {/* Réassurance */}
-          <div className="mt-8 flex flex-wrap items-center justify-center gap-x-8 gap-y-2">
-            <span className="inline-flex items-center gap-1.5 text-sm text-gray-500">
-              <span className="text-base leading-none">🔒</span> Paiement s&eacute;curis&eacute; via Stripe
-            </span>
-            <span className="inline-flex items-center gap-1.5 text-sm text-gray-500">
-              <span className="text-base leading-none">↩️</span> Annulable en 2 clics
-            </span>
-            <span className="inline-flex items-center gap-1.5 text-sm text-gray-500">
-              <span className="text-base leading-none">🎁</span> 7 jours d&apos;essai — sans carte bancaire
-            </span>
-          </div>
-
-          {/* Ancrage : comparaison prépa privée */}
-          <div
-            className="mt-12 max-w-3xl mx-auto rounded-2xl border border-indigo-100 px-6 py-6 md:px-8 text-center"
-            style={{ background: 'linear-gradient(135deg, #eef2ff 0%, #faf9ff 60%)' }}
-          >
-            <p className="text-[11px] font-bold uppercase tracking-widest text-indigo-400 mb-2">Pour situer</p>
-            <p className="text-base md:text-lg text-gray-700 leading-relaxed">
-              Une pr&eacute;pa priv&eacute;e co&ucirc;te{' '}
-              <strong className="text-gray-900">2 000 &agrave; 6 000 &euro; l&apos;ann&eacute;e</strong>.
-              Ton QG de r&eacute;vision complet — QCM illimit&eacute;s, examens blancs, coach de
-              progression — c&apos;est{' '}
-              <strong className="text-indigo-600">
-                89,99 &euro; l&rsquo;ann&eacute;e
-              </strong>, soit 7,50 &euro; par mois.
-            </p>
-          </div>
-
-          {/* FAQ Tarifs */}
-          <div className="mt-20 max-w-3xl mx-auto">
-            <div className="text-center mb-8">
-              <div className="inline-flex items-center gap-2 bg-primary-50 px-4 py-2 rounded-full border border-primary-200 mb-4">
-                <svg className="w-4 h-4 text-primary-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M9.879 7.519c1.171-1.025 3.071-1.025 4.242 0 1.172 1.025 1.172 2.687 0 3.712-.203.179-.43.326-.67.442-.745.361-1.45.999-1.45 1.827v.75M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-9 5.25h.008v.008H12v-.008Z" /></svg>
-                <span className="text-sm font-semibold text-primary-700">FAQ Tarifs</span>
+              <div className="mt-6">
+                {isLoaded && isPaidTier ? (
+                  <div className="flex flex-col gap-2">
+                    <span className="h-12 w-full rounded-full bg-white/10 text-white text-[14px] font-bold inline-flex items-center justify-center gap-2"><Check /> Premium activé</span>
+                    <button onClick={handlePortal} disabled={loadingPlan === 'portal'} className="h-10 text-[13px] font-semibold text-white/60 hover:text-white transition-colors disabled:opacity-50">
+                      {loadingPlan === 'portal' ? 'Chargement…' : 'Gérer mon abonnement →'}
+                    </button>
+                  </div>
+                ) : (
+                  <button onClick={() => handleSubscribe('premium+', period)} disabled={loading}
+                    className="h-12 w-full rounded-full bg-white text-slate-900 text-[14px] font-bold inline-flex items-center justify-center gap-2 hover:bg-slate-100 transition-colors disabled:opacity-60 disabled:cursor-wait">
+                    {loading ? 'Chargement…' : <>Passer Premium {period === 'yearly' ? 'à l’année' : 'au mois'} <Arrow /></>}
+                  </button>
+                )}
               </div>
-              <h2 className="text-2xl font-black text-gray-900">Questions sur les tarifs</h2>
-            </div>
-            <div className="space-y-4">
-              <FaqItem
-                question="Que se passe-t-il à la fin des 7 jours offerts ?"
-                answer="Ton compte repasse automatiquement en plan Découverte — rien à faire, aucune carte bancaire n'est demandée. Tes XP, ta série et tes statistiques sont conservés, et tu peux passer Premium quand tu veux."
-              />
-              <FaqItem
-                question="Puis-je passer du mensuel à l'annuel (et inversement) ?"
-                answer="Oui, à tout moment depuis « Gérer mon abonnement » dans ton tableau de bord. Le changement prend effet immédiatement et la facturation est ajustée au prorata."
-              />
-              <FaqItem
-                question="Y a-t-il un engagement de durée ?"
-                answer="Non, aucun engagement. Tu peux résilier en 2 clics depuis ton tableau de bord. Ton accès reste actif jusqu'à la fin de la période payée."
-              />
+
+              <ul className="m-0 mt-7 p-0 list-none flex flex-col gap-3 text-[14px] leading-snug text-white/75 [&_strong]:text-white">
+                {PREMIUM_FEATURES.map((f, i) => (
+                  <li key={i} className="flex items-start gap-2.5">
+                    <span className="mt-px w-5 h-5 rounded-full bg-emerald-400/15 text-emerald-300 grid place-items-center"><Check className="w-3 h-3" /></span>
+                    <span>{f}</span>
+                  </li>
+                ))}
+              </ul>
             </div>
           </div>
         </div>
+
+        {/* Réassurance */}
+        <div className="max-w-4xl mx-auto px-4 sm:px-6 mt-6 flex flex-wrap items-center justify-center gap-x-7 gap-y-2 text-[13.5px] text-slate-500">
+          {['Paiement sécurisé par Stripe', 'Résiliable en 2 clics', 'Plan gratuit sans carte bancaire'].map((t) => (
+            <span key={t} className="inline-flex items-center gap-1.5"><Check className="w-4 h-4 text-emerald-500" /> {t}</span>
+          ))}
+        </div>
+
+        {/* Pour situer */}
+        <div className="max-w-4xl mx-auto px-4 sm:px-6 mt-12">
+          <div className="rounded-[24px] px-6 py-6 sm:px-8 flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-8" style={{ background: 'linear-gradient(rgba(79,70,229,.07),rgba(79,70,229,.07)), hsl(0 0% 97%)', boxShadow: 'inset 0 0 0 1px rgba(79,70,229,.12)' }}>
+            <p className="m-0 shrink-0 text-[12px] font-extrabold uppercase tracking-[0.08em] text-indigo-600">Pour situer</p>
+            <p className="m-0 text-[15.5px] text-slate-700 leading-relaxed">
+              Une prépa privée coûte{' '}<strong className="text-slate-900">2 000 à 6 000 € l&apos;année</strong>. Premium, c&apos;est{' '}<strong className="text-slate-900">119,88 € l&apos;année</strong>, soit 9,99 € par mois.
+            </p>
+          </div>
+        </div>
+
+        {/* FAQ */}
+        <div className="max-w-3xl mx-auto px-4 sm:px-6 mt-20">
+          <h2 className="font-jakarta text-[28px] md:text-[34px] font-extrabold tracking-[-0.035em] text-center">Questions sur les tarifs</h2>
+          <div className="mt-8 flex flex-col gap-2.5">
+            {FAQ.map(([q, a]) => (
+              <details key={q} className="group rounded-[20px] bg-slate-50 px-5 sm:px-6 open:bg-white open:shadow-[inset_0_0_0_1px_rgba(0,0,0,.08)] transition-colors">
+                <summary className="flex items-center justify-between gap-4 py-5 cursor-pointer list-none [&::-webkit-details-marker]:hidden">
+                  <span className="text-[15.5px] font-bold text-slate-900">{q}</span>
+                  <span className="w-8 h-8 rounded-full bg-white grid place-items-center shrink-0 transition-transform group-open:rotate-45" style={{ boxShadow: 'inset 0 0 0 1px rgba(0,0,0,.08)' }} aria-hidden="true">
+                    <svg className="w-4 h-4 text-slate-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.4"><path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v15m7.5-7.5h-15" /></svg>
+                  </span>
+                </summary>
+                <p className="m-0 pb-5 -mt-1 text-[15px] text-slate-600 leading-relaxed">{a}</p>
+              </details>
+            ))}
+          </div>
+        </div>
       </section>
-    </>
+    </div>
   );
 }

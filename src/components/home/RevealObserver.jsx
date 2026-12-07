@@ -12,7 +12,23 @@ export default function RevealObserver() {
     if (!els.length) return;
     document.documentElement.classList.add('js-reveal');
     const pending = new Set(els);
-    const reveal = (el) => { el.classList.add('revealed'); pending.delete(el); observer?.unobserve(el); };
+    const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    /* Compteurs [data-count] : de 0 à la valeur, une fois le bloc révélé */
+    const countUp = (el) => {
+      if (calm) return;
+      el.querySelectorAll('[data-count]').forEach((n) => {
+        const to = Number(n.dataset.count);
+        const t0 = performance.now();
+        const step = (t) => {
+          const p = Math.min(1, (t - t0) / 1200);
+          n.textContent = String(Math.round(to * (1 - Math.pow(1 - p, 3))));
+          if (p < 1) requestAnimationFrame(step);
+        };
+        n.textContent = '0';
+        setTimeout(() => requestAnimationFrame(step), 250);
+      });
+    };
+    const reveal = (el) => { el.classList.add('revealed'); pending.delete(el); observer?.unobserve(el); countUp(el); };
     const observer = new IntersectionObserver(
       (entries) => { entries.forEach((e) => { if (e.isIntersecting) reveal(e.target); }); },
       { rootMargin: '0px 0px -60px 0px', threshold: 0.12 }

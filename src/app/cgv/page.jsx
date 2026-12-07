@@ -88,24 +88,23 @@ export default function CGVPage() {
                     <span className="w-6 h-6 rounded-lg bg-gray-200 flex items-center justify-center text-xs font-bold text-gray-600 shrink-0 mt-0.5">1</span>
                     <div>
                       <p className="font-bold text-gray-900">D&eacute;couverte (Gratuit)</p>
-                      <p>Acc&egrave;s limit&eacute; &agrave; 1 QCM par jour avec corrections d&eacute;taill&eacute;es, consultation des fiches de r&eacute;vision, tableau de bord et fonctionnalit&eacute;s de suivi (s&eacute;rie, XP).</p>
+                      <p>Acc&egrave;s limit&eacute; &agrave; 50 questions de QCM par jour avec corrections d&eacute;taill&eacute;es, import d&rsquo;un cours, consultation des fiches de r&eacute;vision (hors cours complets), tableau de bord et fonctionnalit&eacute;s de suivi (s&eacute;rie, statistiques, objectifs de la semaine). Les examens blancs ne sont pas inclus.</p>
                     </div>
                   </div>
                   <div className="flex items-start gap-3">
                     <span className="w-6 h-6 rounded-lg bg-violet-100 flex items-center justify-center text-xs font-bold text-violet-700 shrink-0 mt-0.5">2</span>
                     <div>
-                      <p className="font-bold text-gray-900">Premium &ndash; 12,99 &euro; / mois ou 89,99 &euro; / an</p>
-                      <p>QCM illimit&eacute;s g&eacute;n&eacute;r&eacute;s par intelligence artificielle, r&eacute;visions espac&eacute;es («&nbsp;&Agrave; consolider&nbsp;»), examens blancs format concours, cours complets et fiches t&eacute;l&eacute;chargeables en PDF, suivi de progression avanc&eacute;, objectifs personnalis&eacute;s, classement.</p>
+                      <p className="font-bold text-gray-900">Premium &ndash; 19,99 &euro; / mois ou 119,88 &euro; / an (soit 9,99 &euro; / mois)</p>
+                      <p>QCM illimit&eacute;s g&eacute;n&eacute;r&eacute;s par intelligence artificielle, import de jusqu&rsquo;&agrave; 70 cours, r&eacute;visions espac&eacute;es («&nbsp;&Agrave; consolider&nbsp;»), examens blancs format concours, cours complets et fiches t&eacute;l&eacute;chargeables en PDF, suivi de progression avanc&eacute;, classement.</p>
                     </div>
                   </div>
                 </div>
 
                 <p>
-                  &Agrave; la cr&eacute;ation de son compte, tout nouvel Utilisateur b&eacute;n&eacute;ficie d&rsquo;une{' '}
-                  <strong className="text-gray-900">p&eacute;riode d&rsquo;essai gratuite de 7 jours</strong>{' '}
-                  donnant acc&egrave;s &agrave; l&rsquo;ensemble des fonctionnalit&eacute;s Premium. Cet essai est accord&eacute;
-                  automatiquement, sans communication de coordonn&eacute;es bancaires, et prend fin automatiquement
-                  sans facturation ni engagement : le compte bascule alors sur la formule D&eacute;couverte.
+                  &Agrave; la cr&eacute;ation de son compte, tout nouvel Utilisateur b&eacute;n&eacute;ficie de la formule{' '}
+                  <strong className="text-gray-900">D&eacute;couverte</strong>, gratuite et sans limite de dur&eacute;e,
+                  sans communication de coordonn&eacute;es bancaires. L&rsquo;acc&egrave;s aux fonctionnalit&eacute;s Premium
+                  n&eacute;cessite la souscription d&rsquo;un abonnement.
                 </p>
 
                 <p>
@@ -155,19 +154,14 @@ export default function CGVPage() {
                   Le paiement s&rsquo;effectue en ligne par carte bancaire ou tout autre moyen de paiement accept&eacute;
                   sur la Plateforme, via le prestataire de paiement s&eacute;curis&eacute; Stripe.
                   L&rsquo;abonnement Premium est factur&eacute;, au choix de l&rsquo;Utilisateur,{' '}
-                  <strong className="text-gray-900">mensuellement (12,99 &euro; TTC)</strong> ou{' '}
-                  <strong className="text-gray-900">annuellement (89,99 &euro; TTC)</strong>, sans engagement
+                  <strong className="text-gray-900">mensuellement (19,99 &euro; TTC)</strong> ou{' '}
+                  <strong className="text-gray-900">annuellement (119,88 &euro; TTC, soit 9,99 &euro; par mois)</strong>, sans engagement
                   de dur&eacute;e minimale. L&rsquo;abonnement est reconduit tacitement &agrave; chaque &eacute;ch&eacute;ance
                   (mensuelle ou annuelle) jusqu&rsquo;&agrave; r&eacute;siliation.
                 </p>
                 <p>
                   En cas de changement de p&eacute;riodicit&eacute; (mensuel vers annuel ou inversement), un ajustement
                   au prorata temporis est appliqu&eacute;.
-                </p>
-                <p>
-                  La p&eacute;riode d&rsquo;essai de 7 jours mentionn&eacute;e &agrave; l&rsquo;article 3 est enti&egrave;rement
-                  gratuite&nbsp;: aucune coordonn&eacute;e bancaire n&rsquo;est demand&eacute;e et aucun montant n&rsquo;est
-                  pr&eacute;lev&eacute; &agrave; son issue.
                 </p>
                 <p>
                   LP Labs peut proposer des <strong className="text-gray-900">offres promotionnelles</strong>{' '}

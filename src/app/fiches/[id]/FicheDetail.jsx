@@ -82,7 +82,7 @@ export default function FicheDetail({ fiche, subject, related, prev = null, next
             ) : (
               <div className="mt-6 bg-white rounded-2xl border border-gray-200 shadow-sm p-6 text-center">
                 <p className="font-bold text-gray-900 mb-1">Teste-toi sur cette fiche : 5 questions</p>
-                <p className="text-sm text-gray-500 mb-4">Un compte gratuit suffit : tes fiches lues sont suivies, chaque fiche a son QCM, et tu démarres avec 7 jours de Premium offerts — QCM illimités, examens blancs, PDF.</p>
+                <p className="text-sm text-gray-500 mb-4">Un compte gratuit suffit : tes fiches lues sont suivies, chaque fiche a son QCM, et tu as 50 QCM corrigés par jour.</p>
                 <div className="flex flex-col sm:flex-row gap-3 justify-center">
                   <Link href={`/connexion?redirect=${encodeURIComponent(`/qcm?fiche=${fiche.id}`)}`} className="px-6 py-3 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors">
                     Lancer le QCM de cette fiche →

@@ -15,18 +15,72 @@ import { FICHES_DATA } from '@/data/fiches';
 import { downloadFichePdf } from '@/utils/fichePdf';
 import BristolCard from '@/components/fiches/BristolCard';
 import CoursBristol from '@/components/fiches/CoursBristol';
+import CoursPdfButton from '@/components/fiches/CoursPdfButton';
 import { sanitizeHtml } from '@/utils/sanitize';
 import { loadCoursForFiche } from '@/data/cours';
 import { supabase } from '@/lib/supabase';
 import { track } from '@/lib/track';
-import { getProfile, momentFor, BAREMES, VOIES, facName, programFor, baremeById } from '@/lib/profile';
+import { getProfile, momentFor, VOIES, facName, programFor, baremeById } from '@/lib/profile';
 import { FACS, mccFor, facById } from '@/data/facs';
-import { facExams, facCoeffs, fmtMinutes } from '@/data/facExams';
+import { fmtMinutes } from '@/data/facExams';
 import { computeMastery } from '@/lib/mastery';
 import { PROGRAMME_DATA } from '@/data/programme';
-import { computeXP, gradeForXP, computeStreakWithJokers, questStatus, GRADES } from '@/lib/gamification';
+import { computeStreakWithJokers } from '@/lib/gamification';
+import MesCours from './MesCours';
+import ProgressionPage from './ProgressionPage';
+import ObjectifsPage from './ObjectifsPage';
+import { useDailyQcm } from '@/components/ui/DailyQcmMeter';
+import HomeOverview from './HomeOverview';
+import FichesLibrary from './FichesLibrary';
+import AccountPage from './AccountPage';
 
 /* ========== HELPERS ========== */
+/* ========== ICÔNES DE NAVIGATION ==========
+   Icônes bicolores : contour + aplat translucide de la même couleur, plus marqué sur l'entrée active. */
+const NAV_ICON_IDS = new Set(['overview', 'fiches', 'mescours', 'progression', 'objectifs']);
+function NavIcon({ name, active = false, size = 22 }) {
+  const fo = active ? 0.24 : 0.1;
+  const F = { fill: 'currentColor', fillOpacity: fo, stroke: 'none' };
+  const shapes = {
+    overview: <>
+      <path {...F} d="M5.5 10.2 12 4.6l6.5 5.6v8.8a1.5 1.5 0 0 1-1.5 1.5H7a1.5 1.5 0 0 1-1.5-1.5z" />
+      <path d="M3.5 11.6 12 4.3l8.5 7.3" />
+      <path d="M5.5 10v9a1.5 1.5 0 0 0 1.5 1.5h10a1.5 1.5 0 0 0 1.5-1.5v-9" />
+      <path d="M10 20.5V16a2 2 0 0 1 4 0v4.5" />
+    </>,
+    fiches: <>
+      <path d="M8 6.5v-1a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2h-1" />
+      <rect {...F} x="4" y="6.5" width="13" height="14" rx="2.2" />
+      <rect x="4" y="6.5" width="13" height="14" rx="2.2" />
+      <path d="M7.5 11h6M7.5 14.5h4" />
+    </>,
+    mescours: <>
+      <path {...F} d="M3.5 7.5a2 2 0 0 1 2-2h3.6l2 2h7.4a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z" />
+      <path d="M3.5 7.5a2 2 0 0 1 2-2h3.6l2 2h7.4a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z" />
+      <path d="M12 11v5.5M9.25 13.75h5.5" />
+    </>,
+    progression: <>
+      <rect {...F} x="4" y="13" width="3.6" height="7" rx="1.2" />
+      <rect {...F} x="10.2" y="9" width="3.6" height="11" rx="1.2" />
+      <rect {...F} x="16.4" y="5" width="3.6" height="15" rx="1.2" />
+      <rect x="4" y="13" width="3.6" height="7" rx="1.2" />
+      <rect x="10.2" y="9" width="3.6" height="11" rx="1.2" />
+      <rect x="16.4" y="5" width="3.6" height="15" rx="1.2" />
+    </>,
+    objectifs: <>
+      <circle {...F} cx="12" cy="12" r="8.5" />
+      <circle cx="12" cy="12" r="8.5" />
+      <circle cx="12" cy="12" r="4.75" />
+      <circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none" />
+    </>,
+  };
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={active ? 1.95 : 1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {shapes[name]}
+    </svg>
+  );
+}
+
 /* ========== SIDEBAR MENU ITEMS ========== */
 const MENU_ITEMS = [
   {
@@ -48,7 +102,7 @@ const MENU_ITEMS = [
     icon: <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.75"><path strokeLinecap="round" strokeLinejoin="round" d="M2.25 18 9 11.25l4.306 4.306a11.95 11.95 0 0 1 5.814-5.518l2.74-1.22m0 0-5.94-2.281m5.94 2.28-2.28 5.941" /></svg>,
   },
   {
-    id: 'objectifs', label: 'Objectifs', premium: true, color: 'violet',
+    id: 'objectifs', label: 'Objectifs', color: 'violet',
     activeClasses: 'bg-violet-50 text-violet-700 border-violet-600',
     iconActiveClass: 'text-violet-600',
     icon: <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.75"><path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75 11.25 15 15 9.75M21 12c0 1.268-.63 2.39-1.593 3.068a3.745 3.745 0 0 1-1.043 3.296 3.745 3.745 0 0 1-3.296 1.043A3.745 3.745 0 0 1 12 21c-1.268 0-2.39-.63-3.068-1.593a3.746 3.746 0 0 1-3.296-1.043 3.745 3.745 0 0 1-1.043-3.296A3.745 3.745 0 0 1 3 12c0-1.268.63-2.39 1.593-3.068a3.745 3.745 0 0 1 1.043-3.296 3.746 3.746 0 0 1 3.296-1.043A3.746 3.746 0 0 1 12 3c1.268 0 2.39.63 3.068 1.593a3.746 3.746 0 0 1 3.296 1.043 3.746 3.746 0 0 1 1.043 3.296A3.745 3.745 0 0 1 21 12Z" /></svg>,
@@ -70,10 +124,28 @@ export default function DashboardPage() {
   const router = useRouter();
   const mainRef = useRef(null);
   const [activeSection, setActiveSection] = useState('overview');
+  // La section ouverte vit dans l'URL (?section=…) : un rafraîchissement ramène au même endroit.
+  const [sectionReady, setSectionReady] = useState(false);
   useEffect(() => {
     const s = new URLSearchParams(window.location.search).get('section');
-    if (s && ['overview', 'fiches', 'progression', 'objectifs', 'historique', 'account'].includes(s)) setActiveSection(s);
+    if (s && ['overview', 'fiches', 'mescours', 'progression', 'objectifs', 'historique', 'account'].includes(s)) setActiveSection(s);
+    setSectionReady(true);
   }, []);
+  useEffect(() => {
+    if (!sectionReady) return;
+    if ((new URLSearchParams(window.location.search).get('section') || 'overview') === activeSection) return;
+    window.history.replaceState(window.history.state, '', activeSection === 'overview' ? '/dashboard' : `/dashboard?section=${activeSection}`);
+  }, [activeSection, sectionReady]);
+  // L'historique fait désormais partie de la page Progression.
+  useEffect(() => { if (activeSection === 'historique') setActiveSection('progression'); }, [activeSection]);
+  // Un clic dans le menu ramène toujours à l'accueil de la section, même si on y est déjà
+  // (cours ouvert, fiche ouverte…) : l'URL est nettoyée et la section remontée à neuf.
+  const [navKey, setNavKey] = useState(0);
+  const goSection = (id) => {
+    window.history.replaceState(null, '', id === 'overview' ? '/dashboard' : `/dashboard?section=${id}`);
+    setActiveSection(id); setNavKey((k) => k + 1);
+    if (mainRef.current) mainRef.current.scrollTop = 0;
+  };
   const [historyFilter, setHistoryFilter] = useState('all');
   const [visibleCount, setVisibleCount] = useState(10);
   const [chartMode, setChartMode] = useState('epreuves');
@@ -90,7 +162,6 @@ export default function DashboardPage() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false); // tiroir mobile
   const [statsRefresh, setStatsRefresh] = useState(0); // recharge les stats après une session
   const [onboardOn, setOnboardOn] = useState(false); // checklist « Bien démarrer »
-  const [gradeOpen, setGradeOpen] = useState(false); // popover « Mon grade »
   const [fichesSeen, setFichesSeen] = useState(false); // étape onboarding : fiches visitées
   const [picoSignal, setPicoSignal] = useState(0); // force l'ouverture de la bulle Pico
   const [resumeState, setResumeState] = useState(null); // session QCM interrompue à reprendre
@@ -103,13 +174,59 @@ export default function DashboardPage() {
 
   // Remettre le scroll à zéro quand on change de section
   useEffect(() => {
-    if (mainRef.current) mainRef.current.scrollTop = 0;
+    if (mainRef.current && !scrollRestoring.current) mainRef.current.scrollTop = 0;
   }, [activeSection]);
+
+  // Position de défilement retenue par adresse (sessionStorage) : un rafraîchissement revient au même endroit.
+  // Le contenu arrive en plusieurs temps (cours, images) : on réapplique la position jusqu'à ce qu'elle tienne,
+  // et on abandonne dès que l'élève fait défiler lui-même.
+  const scrollRestoring = useRef(false);
+  const scrollInit = useRef(false);
+  const mainReady = !authLoading && !!user;
+  useEffect(() => {
+    const m = mainRef.current;
+    if (!mainReady || !m) return;
+    const key = () => `ppl-scroll:${window.location.pathname}${window.location.search}`;
+    const write = () => { if (scrollRestoring.current) return; try { sessionStorage.setItem(key(), String(Math.round(m.scrollTop))); } catch {} };
+    let t;
+    const onScroll = () => { clearTimeout(t); t = setTimeout(write, 150); };
+    m.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('pagehide', write);
+
+    let timer; const stop = () => { scrollRestoring.current = false; clearInterval(timer); ['wheel', 'touchstart', 'keydown', 'mousedown'].forEach((e) => window.removeEventListener(e, stop)); };
+    if (!scrollInit.current) {
+      scrollInit.current = true;
+      let target = 0; try { target = Number(sessionStorage.getItem(key()) || 0); } catch {}
+      if (target > 0) {
+        scrollRestoring.current = true;
+        ['wheel', 'touchstart', 'keydown', 'mousedown'].forEach((e) => window.addEventListener(e, stop, { passive: true }));
+        const t0 = Date.now(); let reachedAt = 0; let lastH = 0;
+        timer = setInterval(() => {
+          // Une page encore en train de se rouvrir (data-restoring) ou qui change de hauteur : on attend.
+          if (m.querySelector('[data-restoring]') || m.scrollHeight !== lastH) { lastH = m.scrollHeight; reachedAt = 0; if (m.querySelector('[data-restoring]')) return; }
+          if (m.scrollHeight - m.clientHeight >= target - 2) {
+            if (Math.abs(m.scrollTop - target) > 2) m.scrollTop = target;
+            reachedAt = reachedAt || Date.now();
+          }
+          // Position tenue 1 s sans changement de hauteur (images, polices), ou 10 s au plus.
+          if ((reachedAt && Date.now() - reachedAt > 1000) || Date.now() - t0 > 10000) stop();
+        }, 80);
+      }
+    }
+    return () => { clearTimeout(t); m.removeEventListener('scroll', onScroll); window.removeEventListener('pagehide', write); stop(); };
+  }, [mainReady]);
 
   const [qcmStats, , qcmLoaded] = useSupabaseStats(user?.id, 'qcm_stats', statsRefresh);
   const [examStats, , examLoaded] = useSupabaseStats(user?.id, 'examen_stats', statsRefresh);
 
   const closeQCM = () => { setActiveQCM(null); setQcmView(null); setStatsRefresh(k => k + 1); };
+  // Depuis le lanceur QCM : ouvre un cours importé directement sur son QCM (ou la liste « Mes cours »).
+  const openCoursQcm = (id) => {
+    closeQCM();
+    window.history.replaceState(null, '', id ? `/dashboard?section=mescours&cours=${encodeURIComponent(id)}&vue=qcm` : '/dashboard?section=mescours');
+    setActiveSection('mescours'); setNavKey((k) => k + 1);
+    if (mainRef.current) mainRef.current.scrollTop = 0;
+  };
 
   // Ouvre un module d'entraînement. Deux pièges évités ici :
   //  - QCMClient ne lit initialConfig qu'au montage → une nouvelle clé force le remontage,
@@ -120,17 +237,27 @@ export default function DashboardPage() {
     setActiveExamen(false); setExamenView(null);
     setQcmView(null); setActiveQCM(cfg); setQcmKey(k => k + 1);
   };
-  const openExamen = () => {
+  // cfg optionnel : { type: 'replay', questions, topic } pour refaire une épreuve passée
+  // (ignore tout autre argument, ex. l'événement d'un onClick={openExamen}).
+  const [examKey, setExamKey] = useState(0);
+  const openExamen = (cfg) => {
     setActiveQCM(null); setQcmView(null);
-    setExamenView(null); setActiveExamen(true);
+    setExamenView(null); setActiveExamen(cfg?.type === 'replay' ? cfg : true); setExamKey(k => k + 1);
   };
   // Vues de « sélection » du QCM où l'on garde la sidebar visible ; les autres (quiz/loading/résultats) passent en immersion
   const QCM_SELECTION_VIEWS = ['hero', 'modeChoice', 'subjectSelection', 'fichesSelection', 'customSelection', 'reviewCount', 'countChoice', 'flashIntro'];
   const effectiveQcmView = qcmView || activeQCM?.initialView || 'quiz';
   const qcmImmersive = !QCM_SELECTION_VIEWS.includes(effectiveQcmView);
   const closeExamen = () => { setActiveExamen(false); setExamenView(null); setStatsRefresh(k => k + 1); };
+  // Depuis l'examen : « Importer un cours » ouvre la section Mes cours.
+  const openMesCoursFromExam = () => {
+    closeExamen();
+    window.history.replaceState(null, '', '/dashboard?section=mescours');
+    setActiveSection('mescours'); setNavKey((k) => k + 1);
+    if (mainRef.current) mainRef.current.scrollTop = 0;
+  };
   // Vues de « sélection » de l'examen où l'on garde la sidebar visible ; l'épreuve elle-même passe en immersion
-  const EXAMEN_SELECTION_VIEWS = ['hero', 'modeChoice', 'mixedConfirm', 'ueSelection', 'fichesSelection', 'ficheConfirm', 'customSelection'];
+  const EXAMEN_SELECTION_VIEWS = ['hero', 'modeChoice', 'mixedConfirm', 'ueSelection', 'fichesSelection', 'ficheConfirm', 'customSelection', 'ready'];
   const examImmersive = !EXAMEN_SELECTION_VIEWS.includes(examenView || 'modeChoice');
 
   // Ouverture directe d'un module via /dashboard?open=qcm|examen (redirections des pages publiques)
@@ -140,6 +267,7 @@ export default function DashboardPage() {
     if (open === 'qcm') openQCM({ initialView: 'modeChoice', subjectName: 'QCM', title: 'QCM' });
     else if (open === 'examen') openExamen();
     else if (open === 'fiches') setActiveSection('fiches');
+    else if (open === 'mescours') setActiveSection('mescours');
     window.history.replaceState(null, '', '/dashboard');
   }, []);
 
@@ -209,6 +337,8 @@ export default function DashboardPage() {
   });
 
   const { isPremiumPlus, isPaid, tier, trialActive, trialEndsAt, trialDaysLeft } = usePremium();
+  // Compteur des QCM du jour (plan gratuit, QCM de Mes cours compris), relu à la fermeture d'un QCM et au changement d'onglet
+  const dailyQcmUsed = useDailyQcm(user?.id, !isPremiumPlus, `${statsRefresh}-${!!activeQCM}-${activeSection}`);
   // Statut de l'essai affiché en en-tête tant que le compte ne paie pas (pattern CRFPA)
   const trialLabel = trialDaysLeft > 0 ? `Essai : ${trialDaysLeft}j restant${trialDaysLeft > 1 ? 's' : ''}` : 'Essai expiré';
 
@@ -257,7 +387,7 @@ export default function DashboardPage() {
 
   // ---- Centralized data computation ----
   const profile = useMemo(() => getProfile(user), [user]);
-  const coeffs = useMemo(() => facCoeffs(profile.fac), [profile.fac]);
+  const coeffs = null; // mêmes coefficients pour tous (ceux du programme)
   const prog = useMemo(() => programFor(profile), [profile]); // UE de la fac d'abord
   const data = useMemo(() => {
     const today = new Date();
@@ -354,19 +484,21 @@ export default function DashboardPage() {
     const examCount = examStats.sessions.length;
 
     // Heatmap (90 days)
+    // Clés de jour en heure locale (toISOString décalait d'un jour : minuit local = veille en UTC).
+    const localKey = (dt) => `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
     const dayMap = {};
-    sorted.forEach(s => { if (!s.date) return; const dk = new Date(s.date).toISOString().split('T')[0]; dayMap[dk] = (dayMap[dk] || 0) + 1; });
+    sorted.forEach(s => { if (!s.date) return; const dk = localKey(new Date(s.date)); dayMap[dk] = (dayMap[dk] || 0) + 1; });
     const heatStart = new Date(today); heatStart.setDate(today.getDate() - 89);
     while (heatStart.getDay() !== 1) heatStart.setDate(heatStart.getDate() - 1);
     const heatmapDays = []; const hd = new Date(heatStart);
-    while (hd <= today) { const key = hd.toISOString().split('T')[0]; heatmapDays.push({ date: new Date(hd), count: dayMap[key] || 0, key }); hd.setDate(hd.getDate() + 1); }
+    while (hd <= today) { const key = localKey(hd); heatmapDays.push({ date: new Date(hd), count: dayMap[key] || 0, key }); hd.setDate(hd.getDate() + 1); }
     const maxHeatCount = Math.max(...heatmapDays.map(x => x.count), 1);
     const weeks = []; for (let i = 0; i < heatmapDays.length; i += 7) weeks.push(heatmapDays.slice(i, i + 7));
 
     // This week heatmap
     const thisWeekStart = new Date(today); thisWeekStart.setDate(today.getDate() - ((today.getDay() + 6) % 7)); thisWeekStart.setHours(0, 0, 0, 0);
     const thisWeekDays = [];
-    for (let i = 0; i < 7; i++) { const dd = new Date(thisWeekStart); dd.setDate(dd.getDate() + i); const key = dd.toISOString().split('T')[0]; thisWeekDays.push({ date: new Date(dd), count: dayMap[key] || 0, key, label: ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'][i] }); }
+    for (let i = 0; i < 7; i++) { const dd = new Date(thisWeekStart); dd.setDate(dd.getDate() + i); const key = localKey(dd); thisWeekDays.push({ date: new Date(dd), count: dayMap[key] || 0, key, label: ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'][i] }); }
     const thisWeekActiveDays = thisWeekDays.filter(d => d.count > 0).length;
 
     const overallAvg = avgScore;
@@ -392,20 +524,11 @@ export default function DashboardPage() {
   const moment = useMemo(() => momentFor(examDateStr), [examDateStr]);
   const todaySubject = data.recommendations.length > 0 ? data.recommendations[0] : null;
 
-  // ---- Gamification : XP, grade, streak à jokers, défis du jour ----
+  // ---- Série de jours (avec jokers) ----
   const gam = useMemo(() => {
     const todayKey = new Date().toISOString().split('T')[0];
-    const weakRec = data.recommendations.length > 0 ? data.recommendations[0] : null;
-    const ctx = weakRec ? { weakId: weakRec.id, weakName: weakRec.name } : null;
-    const xp = computeXP(allSessions, ctx, todayKey);
-    return {
-      ...xp,
-      ...gradeForXP(xp.total),
-      streakInfo: computeStreakWithJokers(allSessions, todayKey),
-      quests: questStatus(allSessions, todayKey, ctx),
-      todayKey,
-    };
-  }, [allSessions, data.recommendations]);
+    return { streakInfo: computeStreakWithJokers(allSessions, todayKey), todayKey };
+  }, [allSessions]);
 
   // ---- Filtered history ----
   const filteredHistory = useMemo(() => {
@@ -472,23 +595,19 @@ export default function DashboardPage() {
     return [];
   }, [allSessions, chartMode, isPremiumPlus, progSubject]);
 
-  // Dynamic subtitle
-  // Premier QCM de bienvenue : à la toute première visite d'un compte sans aucune session,
-  // on ouvre automatiquement l'écran « Tes 5 premières questions » (une seule fois, flag localStorage).
+  // Écran de bienvenue : à la toute première visite d'un compte sans aucune session, on demande
+  // date de concours, voie et fac (une seule fois, flag localStorage), seulement s'il en manque une.
   useEffect(() => {
     if (!qcmLoaded || !examLoaded || data.hasAnySessions) return;
     if (activeQCM || activeExamen) return;
+    const md = user?.user_metadata || {};
+    if (md.exam_date && md.profile?.voie && md.profile?.fac) return;
     if (localStorage.getItem('ppl-welcome-qcm-shown') === '1') return;
     localStorage.setItem('ppl-welcome-qcm-shown', '1');
     openQCM({ welcome: true, subjectName: 'Bienvenue', title: 'Bienvenue' });
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [qcmLoaded, examLoaded, data.hasAnySessions]);
 
-  const heroSubtitle = !data.hasAnySessions
-    ? 'Commencez votre premiere session pour suivre votre progression !'
-    : data.currentStreak > 0
-      ? `${data.currentStreak} jour${data.currentStreak > 1 ? 's' : ''} consécutif${data.currentStreak > 1 ? 's' : ''} — continue !`
-      : 'Reprenez la ou vous vous etes arrete.';
 
   if (authLoading || !user) {
     return (
@@ -521,12 +640,6 @@ export default function DashboardPage() {
       cta: () => setPicoSignal(k => k + 1), ctaLabel: 'Répondre à Pico',
     },
     {
-      id: 'calibrage', label: 'Passe ton QCM de calibrage',
-      desc: '20 questions sur les 6 matières — active tes recommandations et ton focus du jour',
-      done: data.totalSessions >= 1,
-      cta: () => openQCM({ type: 'custom', subject: null, subjectName: 'Calibrage', title: '', count: 20 }), ctaLabel: 'Go (~10 min)',
-    },
-    {
       id: 'fiches', label: 'Explore les Fiches & Cours',
       desc: 'Des fiches de révision par matière, chacune avec son QCM ciblé',
       done: fichesSeen,
@@ -547,7 +660,7 @@ export default function DashboardPage() {
         >
           <div style={{ flex: 1, overflowY: 'auto', minHeight: 0 }}>
             <Suspense fallback={null}>
-              <ExamenPage onBack={closeExamen} onViewChange={setExamenView} />
+              <ExamenPage key={examKey} onBack={closeExamen} onViewChange={setExamenView} initialConfig={typeof activeExamen === 'object' ? activeExamen : null} onOpenMesCours={openMesCoursFromExam} />
             </Suspense>
           </div>
         </div>
@@ -564,7 +677,7 @@ export default function DashboardPage() {
           {/* QCM embarqué */}
           <div style={{ flex: 1 }}>
             <Suspense fallback={null}>
-              <QCMPage key={qcmKey} initialConfig={activeQCM} onBack={closeQCM} onViewChange={setQcmView} />
+              <QCMPage key={qcmKey} initialConfig={activeQCM} onBack={closeQCM} onViewChange={setQcmView} onOpenCours={openCoursQcm} />
             </Suspense>
           </div>
         </div>
@@ -603,7 +716,7 @@ export default function DashboardPage() {
             {/* En-tête : identité + gamification (tap → Mon compte) */}
             <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, marginBottom: 14 }}>
               <button
-                onClick={() => { setActiveSection('account'); setMobileMenuOpen(false); }}
+                onClick={() => { goSection('account'); setMobileMenuOpen(false); }}
                 style={{ flex: 1, display: 'flex', alignItems: 'center', gap: 11, padding: '10px 11px', borderRadius: 14, background: 'linear-gradient(135deg, #f2f0fe, #faf9ff)', border: '1px solid #e8e6f5', cursor: 'pointer', textAlign: 'left', minWidth: 0 }}
               >
                 <div style={{ width: 40, height: 40, borderRadius: '50%', background: '#4f46e5', color: '#fff', display: 'grid', placeItems: 'center', fontWeight: 800, fontSize: 15, flexShrink: 0 }}>
@@ -613,9 +726,7 @@ export default function DashboardPage() {
                   <p style={{ fontSize: 13.5, fontWeight: 700, color: '#0f1020', margin: 0, textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap' }}>{user.displayName || user.email}</p>
                   {data.hasAnySessions ? (
                     <p style={{ fontSize: 11, color: '#5f6280', margin: '3px 0 0', display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <span>{gam.grade.emoji} {gam.grade.name}</span>
-                      <span style={{ color: '#c9cbdd' }}>·</span>
-                      <span>🔥 {gam.streakInfo.streak}</span>
+                      <span>🔥 {gam.streakInfo.streak} jour{gam.streakInfo.streak > 1 ? 's' : ''} d'affilée</span>
                     </p>
                   ) : (
                     <p style={{ fontSize: 11, color: '#8a8ea8', margin: '3px 0 0' }}>{tier === 'gratuit' ? 'Compte gratuit' : 'Premium'} · Mon compte</p>
@@ -671,12 +782,12 @@ export default function DashboardPage() {
             {[
               { group: 'Réviser', items: [
                 { id: 'overview', label: "Vue d'ensemble", accent: '#4f46e5', accentBg: '#f2f0fe', icon: <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 6A2.25 2.25 0 0 1 6 3.75h2.25A2.25 2.25 0 0 1 10.5 6v2.25a2.25 2.25 0 0 1-2.25 2.25H6a2.25 2.25 0 0 1-2.25-2.25V6ZM3.75 15.75A2.25 2.25 0 0 1 6 13.5h2.25a2.25 2.25 0 0 1 2.25 2.25V18a2.25 2.25 0 0 1-2.25 2.25H6A2.25 2.25 0 0 1 3.75 18v-2.25ZM13.5 6a2.25 2.25 0 0 1 2.25-2.25H18A2.25 2.25 0 0 1 20.25 6v2.25A2.25 2.25 0 0 1 18 10.5h-2.25a2.25 2.25 0 0 1-2.25-2.25V6ZM13.5 15.75a2.25 2.25 0 0 1 2.25-2.25H18a2.25 2.25 0 0 1 2.25 2.25V18A2.25 2.25 0 0 1 18 20.25h-2.25a2.25 2.25 0 0 1-2.25-2.25v-2.25Z" /> },
-                { id: 'fiches', label: 'Fiches & Cours', accent: '#7c3aed', accentBg: '#f3edff', icon: <path strokeLinecap="round" strokeLinejoin="round" d="M4 5a2 2 0 0 1 2-2h13v15H6a2 2 0 0 0-2 2V5zM19 18v3H6" /> },
+                { id: 'fiches', label: 'Fiches/Cours', sub: 'disponibles', accent: '#7c3aed', accentBg: '#f3edff', icon: <path strokeLinecap="round" strokeLinejoin="round" d="M4 5a2 2 0 0 1 2-2h13v15H6a2 2 0 0 0-2 2V5zM19 18v3H6" /> },
               ]},
               { group: 'Progresser', items: [
-                { id: 'historique', label: 'Historique', accent: '#3eb489', accentBg: '#e5f6ee', icon: <path strokeLinecap="round" strokeLinejoin="round" d="M9 12h3.75M9 15h3.75M9 18h3.75m3 .75H18a2.25 2.25 0 0 0 2.25-2.25V6.108c0-1.135-.845-2.098-1.976-2.192a48.424 48.424 0 0 0-1.123-.08m-5.801 0c-.065.21-.1.433-.1.664 0 .414.336.75.75.75h4.5a.75.75 0 0 0 .75-.75 2.25 2.25 0 0 0-.1-.664m-5.8 0A2.251 2.251 0 0 1 13.5 2.25H15c1.012 0 1.867.668 2.15 1.586m-5.8 0c-.376.023-.75.05-1.124.08C9.095 4.01 8.25 4.973 8.25 6.108V8.25m0 0H4.875c-.621 0-1.125.504-1.125 1.125v11.25c0 .621.504 1.125 1.125 1.125h9.75c.621 0 1.125-.504 1.125-1.125V9.375c0-.621-.504-1.125-1.125-1.125H8.25Z" /> },
-                { id: 'progression', label: 'Progression', locked: !isPremiumPlus, accent: '#4f8ff7', accentBg: '#e4edff', icon: <path strokeLinecap="round" strokeLinejoin="round" d="M2.25 18 9 11.25l4.306 4.306a11.95 11.95 0 0 1 5.814-5.518l2.74-1.22m0 0-5.94-2.281m5.94 2.28-2.28 5.941" /> },
-                { id: 'objectifs', label: 'Objectifs', locked: !isPremiumPlus, accent: '#7c3aed', accentBg: '#f3edff', icon: <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75 11.25 15 15 9.75M21 12c0 1.268-.63 2.39-1.593 3.068a3.745 3.745 0 0 1-1.043 3.296 3.745 3.745 0 0 1-3.296 1.043A3.745 3.745 0 0 1 12 21c-1.268 0-2.39-.63-3.068-1.593a3.746 3.746 0 0 1-3.296-1.043 3.745 3.745 0 0 1-1.043-3.296A3.745 3.745 0 0 1 3 12c0-1.268.63-2.39 1.593-3.068a3.745 3.745 0 0 1 1.043-3.296 3.746 3.746 0 0 1 3.296-1.043A3.746 3.746 0 0 1 12 3c1.268 0 2.39.63 3.068 1.593a3.746 3.746 0 0 1 3.296 1.043 3.746 3.746 0 0 1 1.043 3.296A3.745 3.745 0 0 1 21 12Z" /> },
+                { id: 'mescours', label: 'Mes cours', locked: false, accent: '#4f46e5', accentBg: '#eef2ff', icon: <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m6.75 12-3-3m0 0-3 3m3-3v6m-1.5-15H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 0 0-9-9Z" /> },
+                { id: 'progression', label: 'Progression', accent: '#4f8ff7', accentBg: '#e4edff', icon: <path strokeLinecap="round" strokeLinejoin="round" d="M2.25 18 9 11.25l4.306 4.306a11.95 11.95 0 0 1 5.814-5.518l2.74-1.22m0 0-5.94-2.281m5.94 2.28-2.28 5.941" /> },
+                { id: 'objectifs', label: 'Objectifs', locked: false, accent: '#7c3aed', accentBg: '#f3edff', icon: <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75 11.25 15 15 9.75M21 12c0 1.268-.63 2.39-1.593 3.068a3.745 3.745 0 0 1-1.043 3.296 3.745 3.745 0 0 1-3.296 1.043A3.745 3.745 0 0 1 12 21c-1.268 0-2.39-.63-3.068-1.593a3.746 3.746 0 0 1-3.296-1.043 3.745 3.745 0 0 1-1.043-3.296A3.745 3.745 0 0 1 3 12c0-1.268.63-2.39 1.593-3.068a3.745 3.745 0 0 1 1.043-3.296 3.746 3.746 0 0 1 3.296-1.043A3.746 3.746 0 0 1 12 3c1.268 0 2.39.63 3.068 1.593a3.746 3.746 0 0 1 3.296 1.043 3.746 3.746 0 0 1 1.043 3.296A3.745 3.745 0 0 1 21 12Z" /> },
               ]},
             ].map(section => (
               <Fragment key={section.group}>
@@ -686,17 +797,21 @@ export default function DashboardPage() {
                   return (
                     <button key={item.id}
                       onClick={() => {
-                        if (item.id === 'fiches') { setActiveFicheSubject(null); setActiveSection('fiches'); }
-                        else { setActiveSection(item.id); }
+                        if (activeQCM) closeQCM(); if (activeExamen) closeExamen();
+                        if (item.id === 'fiches') setActiveFicheSubject(null);
+                        goSection(item.id);
                         setMobileMenuOpen(false);
                       }}
                       style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 11, padding: '8px 9px', borderRadius: 12, marginBottom: 3, background: isAct ? item.accentBg : 'transparent', color: isAct ? item.accent : '#2a2c44', fontSize: 14, fontWeight: isAct ? 700 : 500, border: 'none', cursor: 'pointer', textAlign: 'left' }}
                       className={isAct ? '' : 'hover:bg-gray-50 transition-colors'}
                     >
                       <span style={{ width: 30, height: 30, borderRadius: 9, background: isAct ? item.accent : item.accentBg, color: isAct ? '#fff' : item.accent, display: 'grid', placeItems: 'center', flexShrink: 0 }}>
-                        <svg width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.75">{item.icon}</svg>
+                        <NavIcon name={item.id} active={isAct} size={17} />
                       </span>
-                      <span className="flex-1">{item.label}</span>
+                      <span className="flex-1" style={{ lineHeight: 1.2 }}>
+                        {item.label}
+                        {item.sub && <span style={{ display: 'block', fontSize: 11, fontWeight: 500, opacity: 0.6 }}>{item.sub}</span>}
+                      </span>
                       {item.locked && <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="#8a8ea8" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 1 0-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 0 0 2.25-2.25v-6.75a2.25 2.25 0 0 0-2.25-2.25H6.75a2.25 2.25 0 0 0-2.25 2.25v6.75a2.25 2.25 0 0 0 2.25 2.25Z" /></svg>}
                     </button>
                   );
@@ -746,15 +861,16 @@ export default function DashboardPage() {
           { id: 'overview', label: 'Accueil', icon: <svg width="21" height="21" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.75"><path strokeLinecap="round" strokeLinejoin="round" d="M3.75 6A2.25 2.25 0 0 1 6 3.75h2.25A2.25 2.25 0 0 1 10.5 6v2.25a2.25 2.25 0 0 1-2.25 2.25H6a2.25 2.25 0 0 1-2.25-2.25V6ZM3.75 15.75A2.25 2.25 0 0 1 6 13.5h2.25a2.25 2.25 0 0 1 2.25 2.25V18a2.25 2.25 0 0 1-2.25 2.25H6A2.25 2.25 0 0 1 3.75 18v-2.25ZM13.5 6a2.25 2.25 0 0 1 2.25-2.25H18A2.25 2.25 0 0 1 20.25 6v2.25A2.25 2.25 0 0 1 18 10.5h-2.25a2.25 2.25 0 0 1-2.25-2.25V6ZM13.5 15.75a2.25 2.25 0 0 1 2.25-2.25H18a2.25 2.25 0 0 1 2.25 2.25V18A2.25 2.25 0 0 1 18 20.25h-2.25a2.25 2.25 0 0 1-2.25-2.25v-2.25Z" /></svg> },
           { id: 'fiches', label: 'Fiches', icon: <svg width="21" height="21" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.75"><path strokeLinecap="round" strokeLinejoin="round" d="M4 5a2 2 0 0 1 2-2h13v15H6a2 2 0 0 0-2 2V5zM19 18v3H6" /></svg> },
           { id: 'qcm', label: 'QCM', fab: true },
-          { id: 'historique', label: 'Historique', icon: <svg width="21" height="21" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.75"><path strokeLinecap="round" strokeLinejoin="round" d="M9 12h3.75M9 15h3.75M9 18h3.75m3 .75H18a2.25 2.25 0 0 0 2.25-2.25V6.108c0-1.135-.845-2.098-1.976-2.192a48.424 48.424 0 0 0-1.123-.08m-5.801 0c-.065.21-.1.433-.1.664 0 .414.336.75.75.75h4.5a.75.75 0 0 0 .75-.75 2.25 2.25 0 0 0-.1-.664m-5.8 0A2.251 2.251 0 0 1 13.5 2.25H15c1.012 0 1.867.668 2.15 1.586m-5.8 0c-.376.023-.75.05-1.124.08C9.095 4.01 8.25 4.973 8.25 6.108V8.25m0 0H4.875c-.621 0-1.125.504-1.125 1.125v11.25c0 .621.504 1.125 1.125 1.125h9.75c.621 0 1.125-.504 1.125-1.125V9.375c0-.621-.504-1.125-1.125-1.125H8.25Z" /></svg> },
+          { id: 'progression', label: 'Progression', icon: <svg width="21" height="21" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.75"><path strokeLinecap="round" strokeLinejoin="round" d="M2.25 18 9 11.25l4.306 4.306a11.95 11.95 0 0 1 5.814-5.518l2.74-1.22m0 0-5.94-2.281m5.94 2.28-2.28 5.941" /></svg> },
           { id: 'menu', label: 'Menu', badge: reviewDue.length || null, icon: <svg width="21" height="21" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.75"><path strokeLinecap="round" strokeLinejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5" /></svg> },
         ].map(item => {
           const isAct = item.id === 'menu' || item.fab ? false : (item.id === 'fiches' ? activeSection === 'fiches' : activeSection === item.id);
           const onTap = () => {
             if (item.id === 'menu') { setMobileMenuOpen(true); return; }
             if (item.id === 'qcm') { openQCM({ initialView: 'modeChoice', subjectName: 'QCM', title: 'QCM' }); return; }
-            if (item.id === 'fiches') { setActiveFicheSubject(null); setActiveSection('fiches'); return; }
-            setActiveSection(item.id);
+            if (activeQCM) closeQCM(); if (activeExamen) closeExamen();
+            if (item.id === 'fiches') setActiveFicheSubject(null);
+            goSection(item.id);
           };
 
           {/* Bouton central QCM : FAB surélevé en dégradé */}
@@ -778,7 +894,7 @@ export default function DashboardPage() {
               style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 2, background: 'none', border: 'none', cursor: 'pointer', color: isAct ? '#4f46e5' : '#8a8ea8', padding: '5px 0 7px', transition: 'color .15s' }}
             >
               <span style={{ position: 'relative', width: 44, height: 27, borderRadius: 14, background: isAct ? '#ece9ff' : 'transparent', display: 'grid', placeItems: 'center', transition: 'background .15s' }}>
-                {item.icon}
+                {NAV_ICON_IDS.has(item.id) ? <NavIcon name={item.id} active={isAct} size={22} /> : item.icon}
                 {item.badge && (
                   <span style={{ position: 'absolute', top: -3, right: 2, minWidth: 15, height: 15, borderRadius: 8, background: '#4f46e5', color: '#fff', fontSize: 9, fontWeight: 800, display: 'grid', placeItems: 'center', padding: '0 3px', boxShadow: '0 0 0 2px #fff' }}>
                     {item.badge > 9 ? '9+' : item.badge}
@@ -796,564 +912,139 @@ export default function DashboardPage() {
         {/* ===== SIDEBAR ===== */}
         <DashboardSideNav
           activeSection={activeSection}
-          setActiveSection={(s) => { if (activeQCM) closeQCM(); if (activeExamen) closeExamen(); setActiveSection(s); }}
+          setActiveSection={(s) => { if (activeQCM) closeQCM(); if (activeExamen) closeExamen(); goSection(s); }}
           isPremiumPlus={isPremiumPlus}
           tier={tier}
-          onOpenFiches={(subjectId) => { if (activeQCM) closeQCM(); if (activeExamen) closeExamen(); setActiveFicheSubject(subjectId || null); setActiveSection('fiches'); }}
+          onOpenFiches={(subjectId) => { if (activeQCM) closeQCM(); if (activeExamen) closeExamen(); setActiveFicheSubject(subjectId || null); goSection('fiches'); }}
         />
 
         {/* ===== MAIN CONTENT ===== */}
         <main ref={mainRef} className="md:pt-[34px] md:px-9 pt-[72px] px-4 pb-[80px] md:pb-12" style={{ flex: 1, minWidth: 0, maxWidth: '100%', overflowY: 'auto', height: '100vh', display: 'flex', flexDirection: 'column' }}>
 
-          {/* GREETING — accueil uniquement. Mise en page CRFPA : date + actions sur une ligne, salutation en dessous */}
-          {activeSection === 'overview' && (
-          <div className="hidden md:flex" style={{ flexDirection: 'column', gap: 14, marginBottom: 14, flexShrink: 0 }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingTop: 20, paddingBottom: 4 }}>
-              <span style={{ fontSize: 13, color: '#8a8ea8' }}>
-                {new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}
-              </span>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              {/* Grade + progression XP (cliquable → popover explicatif). La série de jours
-                  n'est plus affichée ici : elle reste visible dans le menu mobile et la Progression. */}
-              <FacPill profile={profile} prog={prog} onEdit={() => setActiveSection('account')} />
-              {data.hasAnySessions && <GradePill gam={gam} open={gradeOpen} setOpen={setGradeOpen} />}
-              {!isPaid && (
-                <>
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, background: trialDaysLeft > 0 ? '#eef2ff' : '#fff1f2', border: `1px solid ${trialDaysLeft > 0 ? '#c7d2fe' : '#fecdd3'}`, borderRadius: 999, padding: '8px 14px', fontSize: 13, fontWeight: 800, color: trialDaysLeft > 0 ? '#4f46e5' : '#e11d48', whiteSpace: 'nowrap' }}>
-                    <svg width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" /></svg>
-                    {trialLabel}
-                  </span>
-                  <Link
-                    href="/tarifs"
-                    style={{ display: 'inline-flex', alignItems: 'center', background: '#0f1020', color: '#fff', borderRadius: 14, padding: '10px 18px', fontSize: 13.5, fontWeight: 800, textDecoration: 'none', whiteSpace: 'nowrap' }}
-                    className="hover:opacity-90 transition-opacity"
-                  >
-                    Devenir premium
-                  </Link>
-                </>
-              )}
-              </div>
-            </div>
-            <h1 className="font-jakarta" style={{ fontSize: 28, fontWeight: 800, letterSpacing: -0.8, margin: 0, color: '#0f1020' }}>
-              {greetingForNow()} {user.displayName ? user.displayName.split(' ')[0] : ''}
-            </h1>
-          </div>
-          )}
-          {/* Mobile greeting (compact) — accueil uniquement */}
-          {activeSection === 'overview' && (
-          <div className="md:hidden" style={{ marginBottom: 12, flexShrink: 0 }}>
-            <p style={{ fontSize: 11, color: '#8a8ea8', marginBottom: 2, textTransform: 'capitalize' }}>
-              {new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}
-            </p>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-              <div style={{ minWidth: 0 }}>
-                <h1 className="font-jakarta" style={{ fontSize: 22, fontWeight: 800, letterSpacing: -0.6, margin: 0, color: '#0f1020' }}>
-                  {greetingForNow()} {user.displayName ? user.displayName.split(' ')[0] : ''} 👋
-                </h1>
-                <FacLine profile={profile} onEdit={() => setActiveSection('account')} compact />
-              </div>
-              {!isPaid && (
-                <Link href="/tarifs" style={{ display: 'inline-flex', alignItems: 'center', gap: 4, background: trialDaysLeft > 0 ? '#eef2ff' : '#fff1f2', border: `1px solid ${trialDaysLeft > 0 ? '#c7d2fe' : '#fecdd3'}`, borderRadius: 999, padding: '4px 9px', fontSize: 11, fontWeight: 800, color: trialDaysLeft > 0 ? '#4f46e5' : '#e11d48', textDecoration: 'none', whiteSpace: 'nowrap', flexShrink: 0 }}>
-                  ⏱ {trialDaysLeft > 0 ? `Essai : ${trialDaysLeft}j` : 'Essai expiré'}
-                </Link>
-              )}
-              {data.hasAnySessions && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
-                  <GradePill gam={gam} open={gradeOpen} setOpen={setGradeOpen} compact />
-                </div>
-              )}
-            </div>
-          </div>
-          )}
-
-          {/* ===== VUE D'ENSEMBLE ===== */}
-          {activeSection === 'overview' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-              {/* Bandeau essai Premium (48 h après inscription) */}
-              {trialActive && trialEndsAt && (() => {
-                const hoursLeft = Math.max(1, Math.ceil((trialEndsAt - new Date()) / 3600000));
-                const daysLeft = Math.ceil(hoursLeft / 24);
-                return (
-                  <div style={{ background: 'linear-gradient(135deg, #1e1b4b, #4f46e5 70%, #7c3aed)', borderRadius: 14, padding: '12px 16px', display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-                    <span style={{ fontSize: 18 }}>🎁</span>
-                    <div style={{ flex: 1, minWidth: 220 }}>
-                      <div style={{ fontSize: 13.5, fontWeight: 800, color: '#fff' }}>
-                        Premium offert — encore {hoursLeft >= 24 ? `${daysLeft} jour${daysLeft > 1 ? 's' : ''}` : `${hoursLeft} h`} pour tout tester
-                      </div>
-                      <div style={{ fontSize: 11.5, color: 'rgba(255,255,255,0.75)' }}>
-                        QCM illimités, examens blancs, progression, objectifs… tout est débloqué.
-                      </div>
-                    </div>
-                    <Link href="/tarifs" style={{ flexShrink: 0, background: '#fff', color: '#4f46e5', borderRadius: 9, padding: '8px 14px', fontSize: 12.5, fontWeight: 700, textDecoration: 'none' }} className="hover:bg-indigo-50 transition-colors">
-                      Garder Premium →
-                    </Link>
-                  </div>
-                );
-              })()}
-              {/* Bandeau essai terminé (fenêtre de 5 jours, refermable) */}
-              {trialEndedRecently && !trialEndDismissed && (
-                <div style={{ background: 'linear-gradient(135deg, #312e81, #6d28d9)', borderRadius: 14, padding: '12px 16px', display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-                  <span style={{ fontSize: 18 }}>🔓</span>
-                  <div style={{ flex: 1, minWidth: 220 }}>
-                    <div style={{ fontSize: 13.5, fontWeight: 800, color: '#fff' }}>Ton essai Premium est terminé</div>
-                    <div style={{ fontSize: 11.5, color: 'rgba(255,255,255,0.78)' }}>
-                      Tes XP, ta série 🔥 et tes stats sont conservés. Repasse Premium pour retrouver les QCM illimités et ta progression.
-                    </div>
-                  </div>
-                  <Link href="/tarifs" style={{ flexShrink: 0, background: '#fff', color: '#6d28d9', borderRadius: 9, padding: '8px 14px', fontSize: 12.5, fontWeight: 700, textDecoration: 'none' }} className="hover:bg-indigo-50 transition-colors">
-                    Repasser Premium — dès 7,50 €/mois
-                  </Link>
-                  <button
-                    onClick={() => { localStorage.setItem('ppl-trial-ended-dismissed', '1'); setTrialEndDismissed(true); }}
-                    aria-label="Fermer"
-                    style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'rgba(255,255,255,0.6)', padding: 3, display: 'flex', flexShrink: 0 }}
-                    className="hover:text-white"
-                  >
-                    <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" /></svg>
-                  </button>
-                </div>
-              )}
-              {resumeState && (() => {
-                const done = resumeState.answers.filter(a => a != null).length;
-                const tot = resumeState.questions.length;
-                return (
-                  <div style={{ background: 'linear-gradient(to right, #eef2ff, #f5f3ff)', border: '1px solid #c7d2fe', borderRadius: 14, padding: '11px 15px', display: 'flex', alignItems: 'center', gap: 12 }}>
-                    <div style={{ width: 34, height: 34, borderRadius: 10, background: '#4f46e5', display: 'grid', placeItems: 'center', flexShrink: 0, fontSize: 15 }}>💾</div>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontSize: 13, fontWeight: 700, color: '#0f1020' }}>Session en cours : {resumeState.selectedTopic?.title || resumeState.selectedTopic?.subjectName || 'QCM'} · {done}/{tot}</div>
-                      <div style={{ fontSize: 11.5, color: '#5f6280' }}>Tu peux reprendre là où tu t'es arrêté.</div>
-                    </div>
-                    <button onClick={resumeQcmSession} style={{ background: '#4f46e5', color: '#fff', border: 'none', borderRadius: 9, padding: '8px 16px', fontSize: 12.5, fontWeight: 700, cursor: 'pointer', flexShrink: 0 }} className="hover:bg-indigo-700 transition-colors">Reprendre →</button>
-                    <button onClick={dismissResume} aria-label="Abandonner la session" style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#8a8ea8', padding: 3, display: 'flex', flexShrink: 0 }} className="hover:text-gray-600">
-                      <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" /></svg>
-                    </button>
-                  </div>
-                );
-              })()}
-              {onboardVisible && (
-                <OnboardingChecklist steps={onboardSteps} onDismiss={dismissOnboard} />
-              )}
-              {/* Faculté manquante : on ne peut pas appliquer le barème des MCC */}
-              {!profile.fac && !facNudgeDismissed && (
-                <div style={{ background: 'linear-gradient(to right, #eef2ff, #f5f3ff)', border: '1px solid #c7d2fe', borderRadius: 14, padding: '11px 15px', display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-                  <div style={{ width: 34, height: 34, borderRadius: 10, background: '#4f46e5', display: 'grid', placeItems: 'center', flexShrink: 0, fontSize: 15 }}>🎓</div>
-                  <div style={{ flex: 1, minWidth: 220 }}>
-                    <div style={{ fontSize: 13, fontWeight: 700, color: '#0f1020' }}>Dans quelle fac pr&eacute;pares-tu le concours ?</div>
-                    <div style={{ fontSize: 11.5, color: '#5f6280' }}>On applique le bar&egrave;me de tes MCC &agrave; tes examens blancs et on adapte le style des questions. 30 secondes.</div>
-                  </div>
-                  <button onClick={() => { track('fac_nudge_click'); setActiveSection('account'); }} style={{ background: '#4f46e5', color: '#fff', border: 'none', borderRadius: 9, padding: '8px 16px', fontSize: 12.5, fontWeight: 700, cursor: 'pointer', flexShrink: 0 }} className="hover:bg-indigo-700 transition-colors">Renseigner ma facult&eacute; →</button>
-                  <button onClick={() => { localStorage.setItem('ppl-fac-nudge-until', String(Date.now() + 30 * 86400000)); setFacNudgeDismissed(true); }} aria-label="Plus tard" style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#8a8ea8', padding: 3, display: 'flex', flexShrink: 0 }} className="hover:text-gray-600">
-                    <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" /></svg>
-                  </button>
-                </div>
-              )}
-              {/* Parcours vers le concours */}
-              <ConcoursPath examDate={user.user_metadata?.exam_date || null} facId={profile.fac} />
-              <ActionHub
-                moment={moment}
-                onLaunchMoment={(m) => {
-                  if (m === 'veille') { const s = SUBJECTS.find(x => x.id === mastery.strongest) || SUBJECTS[0]; return openQCM({ type: 'custom', subject: s.id, subjectName: s.name, title: `Points clés · ${s.name}`, count: 8, flash: true }); }
-                  const w = SUBJECTS.find(x => x.id === mastery.weakest) || SUBJECTS[0]; return openQCM({ type: 'custom', subject: w.id, subjectName: w.name, title: `Rebond · ${w.name}`, count: 8 });
+          {/* ===== ACCUEIL ===== */}
+          {activeSection === 'overview' && (() => {
+            // Compte à rebours seulement si l'élève a choisi sa date ; sinon la capsule propose de la fixer.
+            const ownDate = examDateStr && new Date(examDateStr) >= new Date(new Date().toDateString()) ? examDateStr : null;
+            const days = ownDate ? daysToNextConcours(ownDate) : null;
+            const fac = facById(profile.fac);
+            const voie = VOIES.find(v => v.id === profile.voie)?.label || null;
+            const examDateLabel = ownDate ? new Date(ownDate).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) : '';
+            const flashFor = (s, title) => openQCM({ type: 'custom', subject: s.id, subjectName: s.name, title: title || s.name, count: 8, flash: true });
+            // Une seule recommandation, par ordre de priorité.
+            const rec = (() => {
+              if (moment?.id === 'veille') {
+                const s = SUBJECTS.find(x => x.id === mastery.strongest) || SUBJECTS[0];
+                return { title: 'Consolider,', titleEnd: 'pas découvrir.', text: `Les points clés de ${s.name}, ta matière la plus solide. Rien de nouveau avant le jour J.`, cta: 'Lancer', big: '8', bigLabel: 'questions, points clés', onCta: () => flashFor(s, `Points clés · ${s.name}`) };
+              }
+              if (moment?.id === 'rebond') {
+                const s = SUBJECTS.find(x => x.id === mastery.weakest) || SUBJECTS[0];
+                return { title: 'On repart', titleEnd: 'en douceur.', text: 'Huit questions sur la matière qui t’a coûté le plus, sans chrono, pour reprendre pied.', cta: 'Repartir', big: '8', bigLabel: 'questions, sans chrono', onCta: () => openQCM({ type: 'custom', subject: s.id, subjectName: s.name, title: `Rebond · ${s.name}`, count: 8 }) };
+              }
+              if (reviewDue.length > 0) {
+                return { title: 'Tes erreurs', titleEnd: 't’attendent.', text: 'Réponds juste aux questions que tu as ratées pour les faire sortir de ta pile. C’est comme ça qu’on mémorise.', cta: 'Consolider', big: String(reviewDue.length), bigLabel: reviewDue.length > 1 ? 'questions à revoir' : 'question à revoir', onCta: launchReview };
+              }
+              const s = todaySubject || prog.subjects?.[0] || SUBJECTS[0];
+              if (data.totalSessions === 0) {
+                return { title: 'Ton premier', titleEnd: 'QCM.', text: `Huit questions en ${s.name}, corrigées une à une, pour te lancer.`, cta: 'Lancer', big: '8', bigLabel: 'questions, 5 minutes', onCta: () => flashFor(s) };
+              }
+              return { title: 'Session éclair,', titleEnd: `${s.name}.`, text: todaySubject ? 'Ta matière la plus fragile en ce moment. Juste de quoi garder le rythme.' : 'Huit questions pour garder le rythme.', cta: 'Lancer', big: '8', bigLabel: 'questions, 5 minutes', onCta: () => flashFor(s) };
+            })();
+            // Au plus un bandeau.
+            const hoursLeft = trialActive && trialEndsAt ? Math.max(1, Math.ceil((trialEndsAt - new Date()) / 3600000)) : 0;
+            const notice = trialEndedRecently && !trialEndDismissed
+              ? { text: 'Ton essai Premium est terminé', sub: 'ta série et tes stats sont conservées', ctaLabel: 'Repasser Premium', href: '/tarifs', onDismiss: () => { localStorage.setItem('ppl-trial-ended-dismissed', '1'); setTrialEndDismissed(true); } }
+              : trialActive && trialEndsAt
+                ? { text: `Premium offert, encore ${hoursLeft >= 24 ? `${Math.ceil(hoursLeft / 24)} jour${Math.ceil(hoursLeft / 24) > 1 ? 's' : ''}` : `${hoursLeft} h`}`, sub: 'tout est débloqué', ctaLabel: 'Garder Premium', href: '/tarifs' }
+                : !profile.fac && !facNudgeDismissed
+                  ? { text: 'Dans quelle fac prépares-tu le concours ?', sub: 'pour retrouver son barème en un clic', ctaLabel: 'Renseigner', onClick: () => { track('fac_nudge_click'); setActiveSection('account'); }, onDismiss: () => { localStorage.setItem('ppl-fac-nudge-until', String(Date.now() + 30 * 86400000)); setFacNudgeDismissed(true); } }
+                  : null;
+            const resume = resumeState ? {
+              label: resumeState.selectedTopic?.title || resumeState.selectedTopic?.subjectName || 'QCM',
+              done: resumeState.answers.filter(x => x != null).length,
+              total: resumeState.questions.length,
+              onResume: resumeQcmSession, onDismiss: dismissResume,
+            } : null;
+            return (
+              <HomeOverview
+                hello={greetingForNow()}
+                firstName={user.displayName ? user.displayName.split(' ')[0] : ''}
+                facLabel={fac ? `${fac.name}${voie ? `, ${voie}` : ''}` : null}
+                onEditFac={() => setActiveSection('account')}
+                days={days}
+                examDateLabel={examDateLabel}
+                onEditDate={() => setPicoSignal(k => k + 1)}
+                premiumLink={!isPaid && !trialActive}
+                dailyQcm={!isPremiumPlus ? dailyQcmUsed : null}
+                notice={notice}
+                rec={rec}
+                resume={resume}
+                tileSubs={{ qcm: 'Matière au choix', fiches: 'Par matière', mescours: isPremiumPlus ? 'Photos ou PDF, remis au propre' : '1 cours offert, photos ou PDF', examen: 'En conditions réelles' }}
+                onTile={(id) => {
+                  if (id === 'qcm') openQCM({ initialView: 'modeChoice', subjectName: 'QCM', title: 'QCM' });
+                  else if (id === 'fiches') { setActiveFicheSubject(null); setActiveSection('fiches'); }
+                  else if (id === 'mescours') setActiveSection('mescours');
+                  else if (id === 'examen') openExamen();
                 }}
-                todaySubject={todaySubject}
-                reviewDue={reviewDue}
-                subjects={prog.subjects}
-                onLaunchQCM={setActiveQCM}
-                onLaunchExamen={() => openExamen()}
-                onOpenFiches={() => { setActiveFicheSubject(null); setActiveSection('fiches'); }}
-                onLaunchReview={launchReview}
-                quests={gam.quests}
-                showQuests={data.hasAnySessions}
               />
-              {/* Contact bas de page — lien discret, masqué sur mobile */}
-              <Link href="/contact" style={{ flexShrink: 0, marginTop: 4, textDecoration: 'none' }} className="hidden md:flex items-center justify-center gap-1.5 text-gray-400 hover:text-gray-600 transition-colors">
-                <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.75"><path strokeLinecap="round" strokeLinejoin="round" d="M8 10.5h8M8 14h5m-9 5.5 3.5-3H18a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v13z" /></svg>
-                <span style={{ fontSize: 12.5 }}>Un bug ou une suggestion ? <span style={{ color: '#7c3aed', fontWeight: 600 }}>Signale-le</span></span>
-              </Link>
-            </div>
-          )}
+            );
+          })()}
 
           {/* Sections non-overview */}
           {/* Hauteur naturelle (pas de flex-1/min-h-0) : sinon le contenu déborde de la boîte et
               le padding bas de <main> tombe avant la fin des cartes. */}
-          <div className={activeSection !== 'overview' ? 'space-y-6 pb-10' : 'hidden'}>
+          <div key={navKey} className={activeSection !== 'overview' ? 'space-y-6 pb-10' : 'hidden'}>
 
             {/* ===== FICHES & COURS ===== */}
             {activeSection === 'fiches' && (
-              <FichesSection initialSubject={activeFicheSubject} onLaunchQCM={setActiveQCM} subjectOrder={[...prog.subjects, ...prog.others].map(s => s.id)} />
+              <FichesSection initialSubject={activeFicheSubject} onLaunchQCM={setActiveQCM} qcmOpen={!!activeQCM} subjectOrder={[...prog.subjects, ...prog.others].map(s => s.id)} />
             )}
 
-            {/* ===== HISTORIQUE ===== */}
-            {/* ===== HISTORIQUE ===== */}
-            {activeSection === 'historique' && (() => {
-              const pctOf = (s) => Number.isFinite(s.percentage) ? s.percentage : (s.total > 0 ? Math.round((s.correct / s.total) * 100) : null);
-              const valid = filteredHistory.map(pctOf).filter(x => x != null);
-              const avg = valid.length ? Math.round(valid.reduce((a, b) => a + b, 0) / valid.length) : 0;
-              const totalSec = filteredHistory.reduce((a, s) => a + (s.duration || 0), 0);
-              const fmtTot = (sec) => { if (!sec) return null; const h = Math.floor(sec / 3600), m = Math.round((sec % 3600) / 60); return h ? `${h}h${m ? String(m).padStart(2, '0') : ''}` : `${m} min`; };
-              const relDate = (iso) => { if (!iso) return '—'; const d = new Date(iso), now = new Date(); const dd = new Date(d.getFullYear(), d.getMonth(), d.getDate()), nn = new Date(now.getFullYear(), now.getMonth(), now.getDate()); const diff = Math.round((nn - dd) / 86400000); if (diff === 0) return "Aujourd'hui"; if (diff === 1) return 'Hier'; if (diff < 7) return d.toLocaleDateString('fr-FR', { weekday: 'long' }); return d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }); };
-              const timeOf = (iso) => { try { return new Date(iso).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }); } catch { return ''; } };
-              const note20 = (pct) => String(Math.round(pct * 2) / 10).replace('.', ',');
-              const inkOf = (pct) => (pct >= 70 ? '#15803d' : pct >= 50 ? '#3b3a4f' : '#dc2626');
-              const today = new Date().toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
-              return (
-              <div>
-                <PencilDefs />
-                <SectionHeader
-                  lead="Ton" word="registre d'entraînement"
-                  chips={[
-                    { label: `${allSessions.length} session${allSessions.length > 1 ? 's' : ''}` },
-                    valid.length > 0 && { label: `${avg}% de moyenne` },
-                    fmtTot(totalSec) && { label: `${fmtTot(totalSec)} d'entraînement`, tone: 'amber' },
-                  ]}
-                />
-                <div style={{ background: '#fff', borderRadius: 16, border: '1px solid #e5e7f0', boxShadow: '0 2px 6px rgba(15,16,32,0.04)' }}>
-                 <div style={{ margin: 10, border: '1px solid #c7c9dc', outline: '1px solid #e9eaf3', outlineOffset: 3, borderRadius: 10, padding: '20px 24px 16px' }}>
-                  <div className="flex flex-wrap items-start justify-between gap-4 mb-4">
-                    <div className="min-w-0">
-                      <p style={{ fontSize: 10.5, fontWeight: 800, letterSpacing: 2, textTransform: 'uppercase', color: '#8a8ea8', margin: 0 }}>Pr&eacute;pa PASS/LAS · Registre des s&eacute;ances</p>
-                      <h3 className="font-jakarta text-base font-bold text-gray-900" style={{ marginTop: 4 }}>Sessions d&rsquo;entra&icirc;nement</h3>
-                      <p style={{ fontSize: 12.5, color: '#5f6280', margin: '2px 0 12px' }}>{filteredHistory.length} s&eacute;ance{filteredHistory.length > 1 ? 's' : ''} consign&eacute;e{filteredHistory.length > 1 ? 's' : ''}{fmtTot(totalSec) ? ` · ${fmtTot(totalSec)} au total` : ''} · arr&ecirc;t&eacute; le {today}</p>
-                      <SegmentedPills
-                        value={historyFilter} onChange={setHistoryFilter}
-                        options={[
-                          { key: 'all', label: `Tout (${allSessions.length})` },
-                          { key: 'qcm', label: `QCM (${data.qcmCount})` },
-                          { key: 'examen', label: `Examens (${data.examCount})` },
-                        ]}
-                      />
-                    </div>
-                    <Stamp top="Moyenne" big={valid.length ? note20(avg) : '—'} sub="/ 20" color={valid.length && avg >= 70 ? '#15803d' : '#4f46e5'} size={104} />
-                  </div>
-                  {filteredHistory.length === 0 ? (
-                    <EmptyState title="Aucune session" description="Aucune session trouvée pour ce filtre." onCta={() => openQCM({ initialView: 'modeChoice', subjectName: 'QCM', title: 'QCM' })} ctaLabel="Commencer un QCM" />
-                  ) : (
-                    <>
-                      <div style={{ overflowX: 'auto' }}>
-                        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
-                          <thead>
-                            <tr style={{ fontSize: 10.5, fontWeight: 800, letterSpacing: 1, textTransform: 'uppercase', color: '#8a8ea8', borderBottom: '2px solid #0f1020' }}>
-                              <th style={{ textAlign: 'left', padding: '6px 8px 8px 0', whiteSpace: 'nowrap' }}>Date</th>
-                              <th style={{ textAlign: 'left', padding: '6px 8px 8px' }}>&Eacute;preuve</th>
-                              <th style={{ textAlign: 'left', padding: '6px 8px 8px', minWidth: 150 }}>R&eacute;sultat</th>
-                              <th style={{ textAlign: 'right', padding: '6px 8px 8px' }}>Note</th>
-                              <th style={{ textAlign: 'right', padding: '6px 0 8px 8px', whiteSpace: 'nowrap' }}>Dur&eacute;e</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {filteredHistory.slice(0, visibleCount).map((s, i) => {
-                              const pct = pctOf(s);
-                              const name = s.subjectName || getSubjectName(s.subject);
-                              const hasTopic = s.topic && s.topic !== name;
-                              const isExam = s._type !== 'QCM';
-                              return (
-                                <tr key={i} style={{ borderBottom: '1px dashed #e5e7f0' }} className="hover:bg-indigo-50/30 transition-colors">
-                                  <td style={{ padding: '9px 8px 9px 0', whiteSpace: 'nowrap' }}>
-                                    <div style={{ fontWeight: 600, color: '#0f1020' }}>{relDate(s.date)}</div>
-                                    <div style={{ fontSize: 11, color: '#8a8ea8', fontVariantNumeric: 'tabular-nums' }}>{timeOf(s.date)}</div>
-                                  </td>
-                                  <td style={{ padding: '9px 8px' }}>
-                                    <div style={{ fontWeight: 700, color: '#0f1020', display: 'flex', alignItems: 'center', gap: 8 }}>
-                                      <span>{name}</span>
-                                      <span style={{ fontSize: 9.5, fontWeight: 800, letterSpacing: 1, textTransform: 'uppercase', color: isExam ? '#7c3aed' : '#4f46e5', border: `1px solid ${isExam ? '#7c3aed' : '#4f46e5'}`, borderRadius: 4, padding: '1px 5px', opacity: 0.85 }}>{isExam ? 'Examen' : 'QCM'}</span>
-                                    </div>
-                                    {hasTopic && <div style={{ fontSize: 11, color: '#8a8ea8', marginTop: 2, maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.topic}</div>}
-                                  </td>
-                                  <td style={{ padding: '9px 8px' }}>
-                                    {pct == null ? <span style={{ color: '#c3c5d5' }}>&mdash;</span> : (
-                                      <div className="flex items-center gap-2">
-                                        <div style={{ width: 96, flexShrink: 0 }}><PencilBar pct={pct} done={pct >= 70} height={10} /></div>
-                                        {s.total > 0 && <span style={{ fontSize: 11, color: '#8a8ea8', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{s.correct}/{s.total}</span>}
-                                      </div>
-                                    )}
-                                  </td>
-                                  <td style={{ padding: '9px 8px', textAlign: 'right', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
-                                    {pct == null ? <span style={{ color: '#c3c5d5' }}>&mdash;</span> : <><span className="font-jakarta" style={{ fontSize: 16, fontWeight: 800, color: inkOf(pct) }}>{note20(pct)}</span><span style={{ fontSize: 11, color: '#8a8ea8' }}> /20</span></>}
-                                  </td>
-                                  <td style={{ padding: '9px 0 9px 8px', textAlign: 'right', color: '#5f6280', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{formatDuration(s.duration)}</td>
-                                </tr>
-                              );
-                            })}
-                          </tbody>
-                        </table>
-                      </div>
-                      <div style={{ marginTop: 12, paddingTop: 10, borderTop: '2px solid #0f1020', display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-                        <span style={{ fontSize: 11.5, color: '#8a8ea8' }}>Note sur 20 calcul&eacute;e depuis le pourcentage de bonnes r&eacute;ponses. En vert : 14/20 et plus, en rouge : sous la moyenne.</span>
-                        {visibleCount < filteredHistory.length && (
-                          <button onClick={() => setVisibleCount(v => v + 10)} className="px-4 py-2 bg-white border border-gray-200 text-gray-700 text-xs font-semibold rounded-full hover:border-indigo-200 hover:text-indigo-600 transition-colors">
-                            Voir plus ({Math.min(visibleCount + 10, filteredHistory.length)} / {filteredHistory.length})
-                          </button>
-                        )}
-                      </div>
-                    </>
-                  )}
-                 </div>
-                </div>
-              </div>
-              );
-            })()}
+            {/* ===== MES COURS (cours importés par l'étudiant) ===== */}
+            {activeSection === 'mescours' && <MesCours accessToken={accessToken} locked={!isPremiumPlus} />}
 
-            {/* ===== PROGRESSION (Premium) ===== */}
+            {/* ===== PROGRESSION + HISTORIQUE (le bilan est Premium, l'historique est ouvert à tous) ===== */}
             {activeSection === 'progression' && (
-              <PremiumBlurGate locked={!isPremiumPlus} title="Progression détaillée" description="Visualise ta courbe de progression, tes points forts et tes axes d'amélioration.">
-                <div>
-                  <SectionHeader
-                    lead="Ton" word="relevé de notes"
-                    chips={[
-                      { label: `${data.totalSessions} session${data.totalSessions > 1 ? 's' : ''}` },
-                      data.hasAnySessions && { label: `${data.avgScore}% de moyenne` },
-                      data.hasAnySessions && data.trend === 'up' && { label: '↑ En progression', tone: 'emerald' },
-                      data.hasAnySessions && data.trend === 'down' && { label: '↓ En baisse', tone: 'red' },
-                      data.hasAnySessions && data.trend === 'stable' && { label: '→ Stable', tone: 'amber' },
-                    ]}
-                  />
-                  {!data.hasAnySessions || data.last20.length < 2 ? (
-                    <EmptyState title="Pas assez de donn&eacute;es" description="Effectue plusieurs sessions pour voir ta progression." onCta={() => openQCM({ initialView: 'modeChoice', subjectName: 'QCM', title: 'QCM' })} ctaLabel="Commencer un QCM" />
-                  ) : (() => {
-                    const filterSubjects = Object.values(data.subjectStats).filter(s => s.count > 0).sort((a, b) => b.avg - a.avg);
-                    // Deux colonnes disjointes : la moitié haute du classement en points forts,
-                    // la moitié basse (du plus faible au moins faible) à améliorer.
-                    const half = Math.ceil(filterSubjects.length / 2);
-                    const strengths = filterSubjects.slice(0, Math.min(3, half));
-                    const toImprove = filterSubjects.slice(half).reverse().slice(0, 3);
-                    const w = data.weaknesses[0];
-                    return (
-                    <div className="space-y-5">
-                      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6" style={{ borderTopWidth: 3, borderTopColor: '#4f46e5' }}>
-                        <div className="flex flex-wrap items-center justify-between gap-3 mb-2">
-                          <h3 className="font-jakarta text-base font-bold text-gray-900 flex items-center gap-2"><svg width="26" height="14" viewBox="0 0 52 20" fill="none" stroke="#4f46e5" strokeWidth="2.2" strokeLinejoin="round" strokeLinecap="round"><path d="M0 12h9l3-7 5 14 5-16 4 9h9l2-3 3 3h12" /></svg>&Eacute;volution des scores</h3>
-                          {filterSubjects.length > 1 && (
-                            <SegmentedPills value={progSubject} onChange={setProgSubject} options={[{ key: 'all', label: 'Toutes' }, ...filterSubjects.map(s => ({ key: s.id, label: s.name }))]} />
-                          )}
-                        </div>
-                        <p className="text-xs text-gray-400 mb-3">Une session par point, sur papier millimétr&eacute; : un petit carreau vaut 5 %. Le pointill&eacute; rouge marque ton seuil, la note sur 20 se lit &agrave; droite.</p>
-                        <ScoreLineChart points={chartData} target={data.targetScore} />
-                        {progSubject === 'all' && data.last5Avg !== null && data.prev5Avg !== null && (
-                          <div className="flex flex-wrap items-center gap-3 mt-4 pt-4 border-t border-gray-100">
-                            <div className="flex items-center gap-1.5 text-sm"><span className="text-gray-500">5 derni&egrave;res :</span><span className={`font-bold ${scoreClass(data.last5Avg)}`}>{data.last5Avg}%</span></div>
-                            <div className="flex items-center gap-1.5 text-sm"><span className="text-gray-500">5 pr&eacute;c&eacute;dentes :</span><span className={`font-bold ${scoreClass(data.prev5Avg)}`}>{data.prev5Avg}%</span></div>
-                            <span className={`inline-flex items-center gap-0.5 px-2.5 py-0.5 rounded-full text-xs font-bold ${data.last5Avg >= data.prev5Avg ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-600'}`}>
-                              {data.last5Avg >= data.prev5Avg ? '+' : ''}{data.last5Avg - data.prev5Avg} pts
-                            </span>
-                          </div>
-                        )}
-                      </div>
-
-                      <Bulletin data={data} coeffs={coeffs} prog={prog} profile={profile} user={user} onWork={(sub) => openQCM({ type: 'custom', subject: sub.id, subjectName: sub.name, title: sub.name, count: 10 })} />
-
-                      {(() => {
-                        const agg = (qcmStats.sessions || []).reduce((a, s) => { if (s.errNature) { a.lecture += s.errNature.lecture || 0; a.connaissance += s.errNature.connaissance || 0; a.idk += s.errNature.idk || 0; a.n += 1; } return a; }, { lecture: 0, connaissance: 0, idk: 0, n: 0 });
-                        const tot = agg.lecture + agg.connaissance + agg.idk;
-                        if (!tot) return null;
-                        const pctL = Math.round(agg.lecture / tot * 100), pctC = Math.round(agg.connaissance / tot * 100), pctI = 100 - pctL - pctC;
-                        const advice = pctL >= 35 ? 'Une erreur sur trois vient d’une lecture trop rapide : relis chaque proposition en cherchant la négation ou l’unité avant de répondre.' : pctI >= 35 ? 'Beaucoup de « je ne sais pas » : c’est honnête et utile — ce sont des chapitres à lire avant de les rejouer, pas des pièges.' : 'Tes erreurs sont surtout des notions à revoir : la pile « À consolider » est faite pour ça.';
-                        return (
-                          <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6">
-                            <h3 className="font-jakarta text-base font-bold text-gray-900 mb-1">Tes erreurs, par nature</h3>
-                            <p className="text-xs text-gray-400 mb-4">Sur {agg.n} session{agg.n > 1 ? 's' : ''} chronom&eacute;tr&eacute;e{agg.n > 1 ? 's' : ''} par question.</p>
-                            <div className="grid grid-cols-3 gap-3 mb-4">
-                              {[['Lecture', pctL, 'réponse rapide et fausse', 'text-amber-600', 'bg-amber-50'], ['Connaissance', pctC, 'fausse au rythme normal', 'text-rose-600', 'bg-rose-50'], ['Non su', pctI, '« je ne sais pas »', 'text-slate-600', 'bg-slate-100']].map(([l, v, d, tc, bc]) => (
-                                <div key={l} className={`rounded-xl p-3 text-center ${bc}`}><p className={`font-jakarta text-2xl font-black ${tc}`}>{v} %</p><p className="text-xs font-semibold text-gray-800 mt-0.5">{l}</p><p className="text-[11px] text-gray-400">{d}</p></div>
-                              ))}
-                            </div>
-                            <p className="text-sm text-gray-600">{advice}</p>
-                          </div>
-                        );
-                      })()}
-                    </div>
-                    );
-                  })()}
-                </div>
-              </PremiumBlurGate>
+              <ProgressionPage
+                sessions={allSessions}
+                data={data}
+                streak={data.currentStreak}
+                locked={!isPremiumPlus}
+                Gate={PremiumBlurGate}
+                onWork={(sub) => openQCM({ type: 'custom', subject: sub.id, subjectName: sub.name, title: sub.name, count: 10 })}
+                onStart={() => openQCM({ initialView: 'modeChoice', subjectName: 'QCM', title: 'QCM' })}
+                accessToken={accessToken}
+                onReplay={(questions, topic) => openQCM({ type: 'replay', questions, topic })}
+                onRetheme={(s) => (SUBJECTS.some((x) => x.id === s.subject)
+                  ? openQCM({ type: 'custom', subject: s.subject, subjectName: s.subjectName || getSubjectName(s.subject), title: s.topic || s.subjectName, count: s.total || 10 })
+                  : openQCM({ initialView: 'modeChoice', subjectName: 'QCM', title: 'QCM' }))}
+                onExam={() => openExamen()}
+                onReplayExam={(questions, topic) => openExamen({ type: 'replay', questions, topic })}
+              />
             )}
 
-            {/* ===== OBJECTIFS (Premium) ===== */}
+            {/* ===== OBJECTIFS (gratuit) ===== */}
             {activeSection === 'objectifs' && (
-              <PremiumBlurGate locked={!isPremiumPlus} title="Objectifs & Statistiques" description="Suis tes objectifs hebdomadaires et visualise la répartition de tes sessions.">
-                {(() => {
-                  const streak = gam.streakInfo.streak;
-                  const record = Math.max(data.bestStreak || 0, streak);
-                  const weekMins = Math.round((data.thisWeekTime || 0) / 60);
-                  const lastWeekMins = Math.round((data.lastWeekTime || 0) / 60);
-                  const fmtMin = (m) => m >= 60 ? `${Math.floor(m / 60)}h${m % 60 > 0 ? String(m % 60).padStart(2, '0') : ''}` : `${m} min`;
-                  const subjects = Object.values(data.subjectStats).filter(s => s.count > 0).sort((a, b) => b.avg - a.avg);
-                  const goals = [
-                    { label: 'Sessions réalisées', color: '#4f46e5', bg: '#eef2ff', value: data.thisWeekSessions, target: weeklyGoals.sessions, display: `${data.thisWeekSessions}/${weeklyGoals.sessions}`,
-                      icon: <path strokeLinecap="round" strokeLinejoin="round" d="m3.75 13.5 10.5-11.25L12 10.5h8.25L9.75 21.75 12 13.5H3.75Z" /> },
-                    { label: "Temps d'étude", color: '#f59e0b', bg: '#fef3c7', value: weekMins, target: weeklyGoals.timeMin, display: `${fmtMin(weekMins)} / ${fmtMin(weeklyGoals.timeMin)}`,
-                      icon: <path strokeLinecap="round" strokeLinejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" /> },
-                    { label: 'Jours actifs', color: '#10b981', bg: '#d1fae5', value: data.thisWeekActiveDays, target: weeklyGoals.days, display: `${data.thisWeekActiveDays}/${weeklyGoals.days}`,
-                      icon: <path strokeLinecap="round" strokeLinejoin="round" d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 0 1 2.25-2.25h13.5A2.25 2.25 0 0 1 21 7.5v11.25m-18 0A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75m-18 0v-7.5A2.25 2.25 0 0 1 5.25 9h13.5A2.25 2.25 0 0 1 21 11.25v7.5" /> },
-                  ];
-                  return (
-                  <div>
-                    <PencilDefs />
-                    <SectionHeader
-                      lead="Ton" word="carnet de la semaine"
-                      chips={[
-                        { label: `${data.thisWeekSessions} session${data.thisWeekSessions > 1 ? 's' : ''} cette semaine` },
-                        streak > 0 && { label: `🔥 ${streak} jour${streak > 1 ? 's' : ''} d'affilée`, tone: 'amber' },
-                      ]}
-                    />
-                    {!data.hasAnySessions ? (
-                      <EmptyState title="Aucune donn&eacute;e" description="Effectue des sessions pour voir tes objectifs." onCta={() => openQCM({ initialView: 'modeChoice', subjectName: 'QCM', title: 'QCM' })} ctaLabel="Commencer un QCM" />
-                    ) : (
-                    <div className="space-y-5">
-                      {/* Objectifs de la semaine : fiche de suivi tamponnée */}
-                      {(() => { const pcts = goals.map(g => Math.min(100, Math.round((g.value / g.target) * 100))); const weekPct = Math.round(pcts.reduce((a, b) => a + b, 0) / pcts.length); const allDone = pcts.every(x => x >= 100); return (
-                      <div style={{ background: '#fff', borderRadius: 16, border: '1px solid #e5e7f0', boxShadow: '0 2px 6px rgba(15,16,32,0.04)' }}>
-                       <div style={{ margin: 10, border: '1px solid #c7c9dc', outline: '1px solid #e9eaf3', outlineOffset: 3, borderRadius: 10, padding: '20px 24px 18px' }}>
-                        <div className="flex items-start justify-between gap-4 mb-4">
-                          <div>
-                            <p style={{ fontSize: 10.5, fontWeight: 800, letterSpacing: 2, textTransform: 'uppercase', color: '#8a8ea8', margin: 0 }}>Fiche de suivi · semaine en cours</p>
-                            <h3 className="font-jakarta text-base font-bold text-gray-900" style={{ marginTop: 4 }}>Objectifs de la semaine</h3>
-                          </div>
-                          <div className="flex items-center gap-3">
-                            <Stamp top={allDone ? 'Semaine' : 'Avancement'} big={allDone ? '✓' : `${weekPct} %`} sub={allDone ? 'validée' : 'des objectifs'} color={allDone ? '#15803d' : '#4f46e5'} size={92} />
-                          </div>
-                        </div>
-                        <div className="flex items-center justify-between mb-4">
-                          <span style={{ fontSize: 11, color: '#8a8ea8' }}>Coche-les au fil de la semaine : chaque session compte.</span>
-                          {!editGoals && (
-                            <button onClick={openEditGoals} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-white border border-gray-200 text-gray-600 hover:border-indigo-200 hover:text-indigo-600 transition-colors">
-                              <svg width="12" height="12" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L10.582 16.07a4.5 4.5 0 0 1-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 0 1 1.13-1.897l8.932-8.931Z" /></svg>
-                              Modifier
-                            </button>
-                          )}
-                        </div>
-                        {editGoals ? (
-                          <div className="space-y-2.5">
-                            {[
-                              { key: 'sessions', label: 'Sessions', min: 1, max: 50, step: 1, fmt: (v) => `${v}` },
-                              { key: 'timeMin', label: "Temps d'étude", min: 30, max: 600, step: 30, fmt: (v) => fmtMin(v) },
-                              { key: 'days', label: 'Jours actifs', min: 1, max: 7, step: 1, fmt: (v) => `${v}` },
-                            ].map(f => (
-                              <div key={f.key} className="flex items-center justify-between gap-3 py-1">
-                                <span className="text-[13px] text-gray-700 font-medium">{f.label} <span className="text-gray-400">/ semaine</span></span>
-                                <div className="flex items-center gap-2">
-                                  <button onClick={() => setGoalsDraft(d => ({ ...d, [f.key]: Math.max(f.min, (d[f.key] || f.min) - f.step) }))} className="w-8 h-8 rounded-full border border-gray-200 text-gray-600 hover:border-indigo-300 hover:text-indigo-600 transition-colors font-bold">−</button>
-                                  <span className="w-16 text-center text-sm font-bold text-gray-900 tabular-nums">{f.fmt(goalsDraft[f.key])}</span>
-                                  <button onClick={() => setGoalsDraft(d => ({ ...d, [f.key]: Math.min(f.max, (d[f.key] || f.min) + f.step) }))} className="w-8 h-8 rounded-full border border-gray-200 text-gray-600 hover:border-indigo-300 hover:text-indigo-600 transition-colors font-bold">+</button>
-                                </div>
-                              </div>
-                            ))}
-                            <div className="flex gap-2 pt-2">
-                              <button onClick={saveWeeklyGoals} disabled={goalsSaving} className="flex-1 py-2.5 rounded-full bg-indigo-600 text-white text-sm font-bold hover:bg-indigo-700 disabled:opacity-60 transition-colors">{goalsSaving ? 'Enregistrement…' : 'Enregistrer'}</button>
-                              <button onClick={() => setEditGoals(false)} className="px-4 py-2.5 rounded-full border border-gray-200 text-gray-600 text-sm font-semibold hover:bg-gray-50 transition-colors">Annuler</button>
-                            </div>
-                          </div>
-                        ) : (
-                          <div className="space-y-5">
-                            {goals.map(goal => {
-                              const pct = Math.min(100, Math.round((goal.value / goal.target) * 100));
-                              const done = pct >= 100;
-                              return (
-                                <div key={goal.label}>
-                                  <div className="flex items-center justify-between mb-1.5">
-                                    <div className="flex items-center gap-2.5">
-                                      <PencilCheck done={done} />
-                                      <span className={`text-sm font-semibold ${done ? 'text-gray-500 line-through decoration-gray-400' : 'text-gray-800'}`}>{goal.label}</span>
-                                    </div>
-                                    <span className={`inline-flex items-center gap-1 text-sm font-bold ${done ? 'text-emerald-600' : 'text-gray-900'}`}>
-                                      {goal.display}
-                                      {done && <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="3"><path strokeLinecap="round" strokeLinejoin="round" d="m4.5 12.75 6 6 9-13.5" /></svg>}
-                                    </span>
-                                  </div>
-                                  <PencilBar pct={pct} done={done} />
-                                </div>
-                              );
-                            })}
-                          </div>
-                        )}
-                       </div>
-                      </div>
-                      ); })()}
-
-                      {/* Régularité */}
-                      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6">
-                        <h3 className="font-jakarta text-base font-bold text-gray-900 mb-4">R&eacute;gularit&eacute;</h3>
-                        <div className="grid grid-cols-2 gap-4">
-                          <div className="rounded-xl p-4 flex items-center gap-4" style={{ background: '#fbfbff', border: '1px solid #e5e7f0' }}>
-                            <Stamp top="Série" big={String(streak)} sub={`jour${streak > 1 ? 's' : ''} d'affilée`} color="#b45309" size={92} rotate={-6} />
-                            <div>
-                              <p className="text-sm font-bold text-gray-900">Assiduit&eacute;</p>
-                              <p className="text-xs text-gray-500 mt-0.5">Record : {record} jour{record > 1 ? 's' : ''}</p>
-                              <p className="text-xs text-gray-400 mt-0.5">Une session par jour suffit &agrave; garder la s&eacute;rie.</p>
-                            </div>
-                          </div>
-                          <div className="rounded-xl p-4" style={{ background: '#fbfbff', border: '1px solid #e5e7f0' }}>
-                            <p className="text-[10.5px] font-bold uppercase tracking-widest text-gray-400">Temps de travail</p>
-                            <p className="font-jakarta text-3xl font-black text-gray-900 mt-1">{fmtMin(weekMins)}</p>
-                            <p className="text-xs font-semibold text-gray-600 mt-1">Cette semaine</p>
-                            <p className="text-xs text-gray-400 mt-1">
-                              {lastWeekMins > 0 ? (weekMins >= lastWeekMins ? `+${fmtMin(weekMins - lastWeekMins)} vs semaine dernière` : `${fmtMin(weekMins)} sur ${fmtMin(lastWeekMins)} la semaine dernière`) : 'Première semaine mesurée'}
-                            </p>
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Objectif score + Répartition */}
-                      <div className="grid md:grid-cols-2 gap-5">
-                        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6">
-                          <h3 className="font-jakarta text-base font-bold text-gray-900 mb-4">Objectif score</h3>
-                          <div className="flex items-center gap-6">
-                            <PencilRing segments={[{ pct: Math.min(100, Math.round((data.overallAvg / Math.max(1, data.targetScore)) * 100)), color: data.overallAvg >= data.targetScore ? '#15803d' : '#4f46e5' }]} center={`${Math.round((data.overallAvg / 100) * 20 * 10) / 10}`.replace('.', ',')} sub="/ 20" />
-                            <div className="flex-1">
-                              <p className="text-sm font-bold text-gray-900">Moyenne : {data.overallAvg} %</p>
-                              <p className="text-sm text-gray-500">Palier vis&eacute; : <span className="font-semibold" style={{ color: '#dc2626' }}>{data.targetScore} %</span> <span className="text-gray-400">({(Math.round((data.targetScore / 100) * 20 * 10) / 10).toString().replace('.', ',')}/20)</span></p>
-                              <p className="text-xs text-gray-400 mt-1.5">Le palier progresse avec toi : atteins-le pour en d&eacute;bloquer un nouveau.</p>
-                            </div>
-                          </div>
-                        </div>
-                        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6">
-                          <h3 className="font-jakarta text-base font-bold text-gray-900 mb-4">R&eacute;partition des sessions</h3>
-                          <div className="flex items-center gap-6">
-                            <PencilRing segments={segments.map(seg => ({ pct: totalTypeCount > 0 ? (seg.count / totalTypeCount) * 100 : 0, color: seg.color }))} center={totalTypeCount} sub="sessions" />
-                            <div className="space-y-2">
-                              {segments.map(seg => (
-                                <div key={seg.label} className="flex items-center gap-2">
-                                  <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" className="shrink-0"><rect x="1.5" y="1.5" width="11" height="11" rx="2" fill={seg.color} opacity="0.85" filter="url(#pencilG)" /></svg>
-                                  <span className="text-sm text-gray-700">{seg.label}</span>
-                                  <span className="text-sm font-bold text-gray-900 tabular-nums">{seg.count}</span>
-                                  <span className="text-xs text-gray-400 tabular-nums">({totalTypeCount > 0 ? Math.round((seg.count / totalTypeCount) * 100) : 0}%)</span>
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Maîtrise par matière */}
-                      {data.hasMultipleSubjects && (
-                        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6">
-                          <div className="flex items-center justify-between mb-4">
-                            <h3 className="font-jakarta text-base font-bold text-gray-900">Ma&icirc;trise par mati&egrave;re</h3>
-                            <span className="text-[11px] text-gray-400 flex items-center gap-1.5"><span className="w-3 h-0.5 inline-block" style={{ borderTop: '2px dashed #dc2626' }}></span> seuil vis&eacute; 70 %</span>
-                          </div>
-                          <div className="space-y-3.5">
-                            {subjects.map(s => (
-                              <div key={s.id} className="flex items-center gap-3">
-                                <span className="w-28 sm:w-36 shrink-0 text-[13px] font-semibold text-gray-800 truncate">{s.name}</span>
-                                <div className="flex-1"><PencilBar pct={s.avg} done={s.avg >= 70} seuil={70} height={12} /></div>
-                                <span className={`w-11 text-right text-sm font-bold tabular-nums ${scoreClass(s.avg)}`}>{s.avg}%</span>
-                                <span className="w-20 text-right text-[11px] text-gray-400 tabular-nums hidden sm:block">record {s.bestScore}%</span>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                    )}
-                  </div>
-                  );
-                })()}
+              <PremiumBlurGate locked={false} title="Objectifs de la semaine" description="Fixe tes objectifs de la semaine et suis ta série jour après jour.">
+                <ObjectifsPage
+                  data={data}
+                  streak={gam.streakInfo.streak}
+                  goals={weeklyGoals}
+                  editing={editGoals}
+                  onEdit={openEditGoals}
+                  onCancelEdit={() => setEditGoals(false)}
+                  draft={goalsDraft}
+                  setDraft={setGoalsDraft}
+                  onSave={saveWeeklyGoals}
+                  saving={goalsSaving}
+                  onStart={() => openQCM({ initialView: 'modeChoice', subjectName: 'QCM', title: 'QCM' })}
+                />
               </PremiumBlurGate>
             )}
 
 
             {/* ===== MON COMPTE ===== */}
             {activeSection === 'account' && (
-              <AccountSection user={user} tier={tier} isPremiumPlus={isPremiumPlus} accessToken={accessToken} />
+              <AccountPage user={user} tier={tier} accessToken={accessToken} />
             )}
 
           </div>
@@ -1367,98 +1058,11 @@ export default function DashboardPage() {
         firstName={user.displayName ? user.displayName.split(' ')[0] : ''}
         onLaunchQCM={setActiveQCM}
         statsLoaded={qcmLoaded && examLoaded}
-        hidden={Boolean(activeQCM) || activeExamen}
+        hidden={Boolean(activeQCM) || Boolean(activeExamen)}
         examDate={user.user_metadata?.exam_date || null}
         reviewDue={reviewDue}
-        quests={gam.quests}
-        gradeInfo={gam}
         openSignal={picoSignal}
-        onShowGrade={() => setGradeOpen(true)}
       />
-    </div>
-  );
-}
-
-/* ============================================================
-   GRADE — PASTILLE + POPOVER EXPLICATIF
-   ============================================================ */
-function GradePill({ gam, open, setOpen, compact = false }) {
-  const XP_RULES = [
-    { icon: '🔁', label: 'Question consolidée', xp: '6 XP' },
-    { icon: '⚡', label: 'Question en session éclair', xp: '4 XP' },
-    { icon: '✅', label: 'Bonne réponse classique', xp: '2 XP' },
-    { icon: '🏁', label: 'Session terminée', xp: '+10 XP' },
-    { icon: '🎯', label: 'Défi du jour validé', xp: '+20 à 40 XP' },
-  ];
-  return (
-    <div style={{ position: 'relative' }}>
-      <button
-        onClick={() => setOpen(o => !o)}
-        aria-label="Voir mon grade et le fonctionnement des XP"
-        aria-expanded={open}
-        title="Comment fonctionnent les XP ?"
-        style={{ display: 'flex', alignItems: 'center', gap: compact ? 4 : 8, background: '#fff', border: '1px solid #eef0f7', borderRadius: compact ? 16 : 20, padding: compact ? '4px 9px' : '6px 13px', cursor: 'pointer' }}
-        className="hover:border-violet-300 transition-colors"
-      >
-        <span style={{ fontSize: compact ? 12 : 14 }}>{gam.grade.emoji}</span>
-        {!compact && <span style={{ fontSize: 12.5, fontWeight: 700, color: '#0f1020' }}>{gam.grade.name}</span>}
-        {!compact && (
-          <div style={{ width: 54, height: 5, background: '#eef0f7', borderRadius: 3, overflow: 'hidden' }}>
-            <div style={{ width: `${Math.round(gam.progress * 100)}%`, height: '100%', background: '#7c3aed', borderRadius: 3 }} />
-          </div>
-        )}
-        <span style={{ fontSize: compact ? 11.5 : 10.5, color: compact ? '#0f1020' : '#8a8ea8', fontWeight: compact ? 700 : 600 }}>{gam.total} XP</span>
-      </button>
-
-      {open && (
-        <>
-          <div onClick={() => setOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 60 }} />
-          <div style={{ position: 'absolute', top: 'calc(100% + 8px)', right: 0, zIndex: 61, width: 320, maxWidth: 'calc(100vw - 32px)', background: '#fff', border: '1px solid #e4ddfb', borderRadius: 16, boxShadow: '0 14px 36px rgba(124,58,237,0.16)', padding: '16px 18px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
-              <span style={{ fontSize: 26 }}>{gam.grade.emoji}</span>
-              <div>
-                <div style={{ fontSize: 14, fontWeight: 800, color: '#0f1020' }}>{gam.grade.name} · {gam.total.toLocaleString('fr-FR')} XP</div>
-                <div style={{ fontSize: 11, color: '#8a8ea8' }}>
-                  {gam.next ? `Encore ${gam.xpToNext.toLocaleString('fr-FR')} XP avant le grade ${gam.next.name}` : 'Grade maximum atteint — chapeau bas !'}
-                </div>
-              </div>
-            </div>
-            <div style={{ height: 7, background: '#eef0f7', borderRadius: 4, overflow: 'hidden', marginBottom: 14 }}>
-              <div style={{ width: `${Math.round(gam.progress * 100)}%`, height: '100%', background: '#7c3aed', borderRadius: 4 }} />
-            </div>
-
-            <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: 0.6, textTransform: 'uppercase', color: '#8a8ea8', marginBottom: 7 }}>Le parcours du carabin</div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 2, marginBottom: 14 }}>
-              {GRADES.map((g, i) => {
-                const isCurrent = i === gam.gradeIndex;
-                const isDone = i < gam.gradeIndex;
-                return (
-                  <div key={g.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '4px 8px', borderRadius: 7, background: isCurrent ? '#f4f1fe' : 'transparent', border: isCurrent ? '1px solid #e4ddfb' : '1px solid transparent' }}>
-                    <span style={{ fontSize: 13 }}>{g.emoji}</span>
-                    <span style={{ flex: 1, fontSize: 12, fontWeight: isCurrent ? 700 : 400, color: isCurrent ? '#0f1020' : isDone ? '#8a8ea8' : '#5f6280', textDecoration: isDone ? 'line-through' : 'none' }}>{g.name}</span>
-                    {isDone ? <span style={{ fontSize: 10.5, color: '#3eb489', fontWeight: 700 }}>✓</span>
-                      : isCurrent ? <span style={{ fontSize: 10.5, color: '#7c3aed', fontWeight: 700 }}>tu es ici</span>
-                      : <span style={{ fontSize: 10.5, color: '#8a8ea8' }}>{g.min.toLocaleString('fr-FR')} XP</span>}
-                  </div>
-                );
-              })}
-            </div>
-
-            <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: 0.6, textTransform: 'uppercase', color: '#8a8ea8', marginBottom: 7 }}>Comment gagner des XP</div>
-            <div style={{ background: '#fafafe', border: '1px solid #eef0f7', borderRadius: 10, padding: '10px 12px' }}>
-              {XP_RULES.map(r => (
-                <div key={r.label} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, color: '#2a2c44', lineHeight: 1.9 }}>
-                  <span>{r.icon} {r.label}</span>
-                  <strong style={{ color: '#7c3aed' }}>{r.xp}</strong>
-                </div>
-              ))}
-            </div>
-            <p style={{ fontSize: 10, color: '#8a8ea8', margin: '9px 0 0', lineHeight: 1.5 }}>
-              💡 Corriger ses erreurs rapporte 3× plus que réviser ce qu'on sait déjà — c'est voulu ! (max 200 XP/jour de sessions)
-            </p>
-          </div>
-        </>
-      )}
     </div>
   );
 }
@@ -1609,8 +1213,7 @@ function ConcoursPath({ examDate, facId = null }) {
     if (err) setError(err.message); else setEditing(false);
   };
 
-  const facDates = facExams(facId)?.dates || null;
-  const facLabel = facById(facId)?.city || facById(facId)?.name || null;
+  const facDates = null; const facLabel = null; // dates communes à tous
   const suggestions = (facDates ? [['S1', facDates.s1], ['S2', facDates.s2]] : [['S1', PICO_CONCOURS_DATES[0]], ['S2', PICO_CONCOURS_DATES[1]]])
     .filter(([, d]) => d && new Date(d) >= new Date())
     .map(([k, d]) => ({ k, d, label: new Date(d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) }));
@@ -1908,16 +1511,11 @@ function FacPill({ profile, prog, onEdit }) {
   const voie = VOIES.find(v => v.id === profile?.voie)?.label || null;
   const stripped = fac.name.replace(/^Université (de la |de |d’|d')?/i, '');
   const short = stripped.length <= 22 ? stripped : (fac.city || stripped);
-  const mcc = mccFor(fac.id); const ex = facExams(fac.id);
-  const bar = baremeById(profile.bareme || 'partiel');
-  const nExams = (ex?.exams || []).filter(e => e.minutes).length;
-  const d = ex?.dates; const fmtD = (x) => new Date(x).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
+  const mcc = mccFor(fac.id);
+  const facBar = mcc?.bareme ? baremeById(mcc.bareme) : null; // information seulement : la notation du site est commune
   const rows = [
-    ['Barème', `${bar.label}${mcc?.confidence && mcc.confidence !== 'officiel' ? ' · à confirmer' : ''}`],
-    ['Épreuves', nExams ? `${nExams} UE au format de ta fac` : 'format à renseigner'],
-    ['Programme', prog.known ? `${prog.subjects.length} UE${prog.others.length ? ` · ${prog.others.map(o => o.name.toLowerCase()).join(', ')} hors programme` : ''}` : '9 UE'],
-    d?.s1 ? ['Partiels', `S1 ${fmtD(d.s1)}${d.s2 ? ` · S2 ${fmtD(d.s2)}` : ''}${d.approx ? ' (à confirmer)' : ''}`] : ex?.threshold ? ['Note-seuil', `${ex.threshold}/20`] : null,
-  ].filter(Boolean);
+    ['Barème de la fac', facBar ? `${facBar.label}${mcc?.confidence && mcc.confidence !== 'officiel' ? ' · à confirmer' : ''}` : 'non publié'],
+  ];
   return (
     <div ref={ref} style={{ position: 'relative' }} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
       <button onClick={() => setPinned(p => !p)} aria-expanded={open} style={{ ...pillBase, ...(pinned ? { borderColor: '#4f46e5' } : {}) }} className="hover:border-indigo-300 transition-colors">
@@ -1957,17 +1555,8 @@ function FacLine({ profile, onEdit, compact = false }) {
       </button>
     );
   }
-  // Faits appliqués au compte, en une ligne discrète : barème, format, programme, partiels
-  const mcc = mccFor(fac.id); const ex = facExams(fac.id); const prog = programFor(profile);
-  const bar = baremeById(profile.bareme || 'partiel');
-  const nExams = (ex?.exams || []).filter(e => e.minutes).length;
-  const d = ex?.dates; const fmtD = (x) => new Date(x).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
-  const facts = [
-    `Barème ${bar.label.toLowerCase()}${mcc?.confidence && mcc.confidence !== 'officiel' ? ' (à confirmer)' : ''}`,
-    nExams ? `${nExams} UE au format de ta fac` : null,
-    prog.known ? `programme de ${prog.subjects.length} UE` : null,
-    d?.s1 ? `partiels S1 ${fmtD(d.s1)}${d.s2 ? ` · S2 ${fmtD(d.s2)}` : ''}` : ex?.threshold ? `note-seuil ${ex.threshold}/20` : null,
-  ].filter(Boolean);
+  // La fac est une simple information : nom, voie et lien vers sa fiche
+  const facts = [];
   return (
     <div style={{ marginTop: compact ? 4 : -2, minWidth: 0 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: compact ? 13 : 15, color: '#0f1020', minWidth: 0 }}>
@@ -1988,7 +1577,7 @@ function FacLine({ profile, onEdit, compact = false }) {
   );
 }
 
-function ActionHub({ todaySubject, reviewDue = [], subjects = [], onLaunchQCM, onLaunchExamen, onOpenFiches, onLaunchReview, quests = [], showQuests = false, moment = null, onLaunchMoment = null }) {
+function ActionHub({ todaySubject, reviewDue = [], subjects = [], onLaunchQCM, onLaunchExamen, onOpenFiches, onLaunchReview, moment = null, onLaunchMoment = null }) {
   const [flashMenu, setFlashMenu] = useState(false);
   const hasReview = reviewDue.length > 0;
   // Sans recommandation calculée (compte neuf), on retombe sur une matière par défaut
@@ -2236,7 +1825,7 @@ function PicoOwlSvg({ size = 44, outfit = 'classic' }) {
       <ellipse cx="20" cy="25" rx="10" ry="10" fill="#4f46e5" />
       <ellipse cx="11" cy="27" rx="4.5" ry="6.5" fill="#3730a3" transform="rotate(-10 11 27)" />
       <ellipse cx="29" cy="27" rx="4.5" ry="6.5" fill="#3730a3" transform="rotate(10 29 27)" />
-      {/* Blouse blanche (grade Externe) */}
+      {/* Blouse blanche */}
       {outfit === 'blouse' && (
         <>
           <path d="M13.5 26 Q20 30.5 26.5 26 L26.5 34 Q20 37.5 13.5 34 Z" fill="#fff" opacity="0.96" />
@@ -2248,7 +1837,7 @@ function PicoOwlSvg({ size = 44, outfit = 'classic' }) {
       <circle cx="17" cy="17" r="3" fill="#fff" /><circle cx="23" cy="17" r="3" fill="#fff" />
       <circle cx="17.5" cy="17.5" r="1.5" fill="#1c1410" /><circle cx="23.5" cy="17.5" r="1.5" fill="#1c1410" />
       <circle cx="17.8" cy="17" r="0.5" fill="#fff" /><circle cx="23.8" cy="17" r="0.5" fill="#fff" />
-      {/* Lunettes (grade Carabin) */}
+      {/* Lunettes */}
       {outfit === 'glasses' && (
         <>
           <circle cx="17" cy="17" r="3.7" fill="none" stroke="#1c1410" strokeWidth="0.9" />
@@ -2259,7 +1848,7 @@ function PicoOwlSvg({ size = 44, outfit = 'classic' }) {
       <path d="M18.5 20.5 L21.5 20.5 L20 22.5 Z" fill="#d97706" />
       <path d="M14 10 L16.5 14.5 L11.5 14.5 Z" fill="#4f46e5" />
       <path d="M26 10 L28.5 14.5 L23.5 14.5 Z" fill="#4f46e5" />
-      {/* Stéthoscope : doré (grade Interne) ou bleu classique */}
+      {/* Stéthoscope : doré ou bleu classique */}
       {outfit === 'gold' ? (
         <>
           <path d="M27 28 Q30 25 30 22 Q30 19 27 19" stroke="#eab308" strokeWidth="1.6" fill="none" />
@@ -2271,7 +1860,7 @@ function PicoOwlSvg({ size = 44, outfit = 'classic' }) {
           <circle cx="26.5" cy="28.5" r="1.5" fill="#60a5fa" />
         </>
       )}
-      {/* Toque de diplômé (grade Major) */}
+      {/* Toque de diplômé */}
       {outfit === 'toque' && (
         <>
           <path d="M11.5 10.5 L20 6.5 L28.5 10.5 L20 14.5 Z" fill="#1c1410" />
@@ -2288,7 +1877,7 @@ function PicoOwlSvg({ size = 44, outfit = 'classic' }) {
   );
 }
 
-function getPicoMessage(data, todaySubject, firstName, examDate, reviewDue = [], quests = []) {
+function getPicoMessage(data, todaySubject, firstName, examDate, reviewDue = []) {
   const prenom = firstName ? ` ${firstName}` : '';
   const launchSubject = todaySubject
     ? { type: 'custom', subject: todaySubject.id, subjectName: todaySubject.name, title: todaySubject.name }
@@ -2305,7 +1894,7 @@ function getPicoMessage(data, todaySubject, firstName, examDate, reviewDue = [],
   }
 
   // Échéance imminente : message prioritaire
-  const jours = daysToNextConcours(examDate);
+  const jours = examDate ? daysToNextConcours(examDate) : null; // pas de compte à rebours sans date choisie
   if (jours !== null && jours === 0) {
     return {
       text: `C'est le grand jour${prenom} ! Respire, relis tranquillement quelques fiches, et fais-toi confiance. Tu as fait le travail 🍀`,
@@ -2335,15 +1924,6 @@ function getPicoMessage(data, todaySubject, firstName, examDate, reviewDue = [],
       text: `${reviewDue.length} question${reviewDue.length > 1 ? 's' : ''} t'attend${reviewDue.length > 1 ? 'ent' : ''} dans ta pile « À consolider ». Réponds-y juste pour les faire disparaître 🧠`,
       ctaLabel: `Consolider (${reviewDue.length}) →`,
       ctaConfig: launchReview,
-    });
-  }
-  const pendingQuests = quests.filter(q => !q.done);
-  if (quests.length > 0 && pendingQuests.length > 0 && pendingQuests.length < quests.length) {
-    const totalXP = pendingQuests.reduce((a, q) => a + q.xp, 0);
-    variants.push({
-      text: `Plus que ${pendingQuests.length} défi${pendingQuests.length > 1 ? 's' : ''} du jour à valider (+${totalXP} XP) : « ${pendingQuests[0].label} ». Tu les finis ?`,
-      ctaLabel: 'Relever le défi →',
-      ctaConfig: launchSubject,
     });
   }
   if (todaySubject) {
@@ -2469,7 +2049,7 @@ function PicoCalendar({ value, onChange }) {
   );
 }
 
-function PicoMascot({ data, todaySubject, firstName, onLaunchQCM, statsLoaded, hidden, examDate, reviewDue = [], quests = [], gradeInfo = null, openSignal = 0, onShowGrade = null }) {
+function PicoMascot({ data, todaySubject, firstName, onLaunchQCM, statsLoaded, hidden, examDate, reviewDue = [], openSignal = 0 }) {
   const [open, setOpen] = useState(false);
   const [seenToday, setSeenToday] = useState(true);
   const [reaction, setReaction] = useState(null);
@@ -2479,42 +2059,13 @@ function PicoMascot({ data, todaySubject, firstName, onLaunchQCM, statsLoaded, h
   const [dateError, setDateError] = useState(null);
   const [dateAskSnoozed, setDateAskSnoozed] = useState(false);
   const [celebration, setCelebration] = useState(null); // badge fraîchement débloqué
-  const [gradeUp, setGradeUp] = useState(null); // nouveau grade fraîchement atteint
-  const [xpIntro, setXpIntro] = useState(false); // explication des XP au premier gain
   const autoOpened = useRef(false);
 
 
   // Ouverture commandée de l'extérieur (ex. étape onboarding « Répondre à Pico »)
   useEffect(() => {
-    if (openSignal > 0) { setOpen(true); setWardrobeOpen(false); }
+    if (openSignal > 0) { setOpen(true); }
   }, [openSignal]);
-
-  // ---- Montée de grade : célébration ----
-  useEffect(() => {
-    if (!statsLoaded || !gradeInfo || !data.hasAnySessions) return;
-    const stored = localStorage.getItem('pico_grade_seen');
-    if (stored === null) {
-      // Première visite depuis l'ajout des grades : on enregistre sans fanfare
-      localStorage.setItem('pico_grade_seen', String(gradeInfo.gradeIndex));
-      return;
-    }
-    if (gradeInfo.gradeIndex > parseInt(stored, 10)) {
-      setGradeUp(gradeInfo.grade);
-      setOpen(true);
-      localStorage.setItem('pico_grade_seen', String(gradeInfo.gradeIndex));
-    }
-  }, [statsLoaded, gradeInfo, data.hasAnySessions]);
-
-  // ---- Premiers XP : explication de la gamification, une seule fois ----
-  useEffect(() => {
-    if (!statsLoaded || !gradeInfo || !data.hasAnySessions) return;
-    if ((gradeInfo.total || 0) <= 0) return;
-    if (localStorage.getItem('pico_xp_intro_seen')) return;
-    if (reaction || celebration || gradeUp) return; // priorité aux autres moments
-    setXpIntro(true);
-    setOpen(true);
-    localStorage.setItem('pico_xp_intro_seen', '1');
-  }, [statsLoaded, gradeInfo, data.hasAnySessions, reaction, celebration, gradeUp]);
 
   // ---- Badges : détection des nouveaux succès ----
   const earnedBadges = useMemo(() => PICO_BADGES.filter(b => b.test(data)), [data]);
@@ -2594,8 +2145,8 @@ function PicoMascot({ data, todaySubject, firstName, onLaunchQCM, statsLoaded, h
   }, [statsLoaded, data.totalSessions, data.recent5]);
 
   const message = useMemo(
-    () => getPicoMessage(data, todaySubject, firstName, validExamDate, reviewDue, quests),
-    [data, todaySubject, firstName, validExamDate, reviewDue, quests]
+    () => getPicoMessage(data, todaySubject, firstName, validExamDate, reviewDue),
+    [data, todaySubject, firstName, validExamDate, reviewDue]
   );
 
   // Objectif du jour : 1 session
@@ -2609,7 +2160,7 @@ function PicoMascot({ data, todaySubject, firstName, onLaunchQCM, statsLoaded, h
     localStorage.setItem('pico_last_seen', new Date().toISOString().split('T')[0]);
     setSeenToday(true);
   };
-  const close = () => { setOpen(false); setReaction(null); setCelebration(null); setGradeUp(null); setWardrobeOpen(false); setXpIntro(false); markSeen(); };
+  const close = () => { setOpen(false); setReaction(null); setCelebration(null); markSeen(); };
 
   return (
     <>
@@ -2621,7 +2172,7 @@ function PicoMascot({ data, todaySubject, firstName, onLaunchQCM, statsLoaded, h
       `}</style>
 
       {/* Confettis de célébration */}
-      {!hidden && open && (celebration || gradeUp) && (
+      {!hidden && open && celebration && (
         <div style={{ position: 'fixed', inset: 0, pointerEvents: 'none', zIndex: 95 }} aria-hidden="true">
           {Array.from({ length: 36 }).map((_, i) => (
             <div
@@ -2649,7 +2200,7 @@ function PicoMascot({ data, todaySubject, firstName, onLaunchQCM, statsLoaded, h
         >
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
             <span style={{ fontSize: 10.5, letterSpacing: 1, fontWeight: 700, color: '#4f46e5', textTransform: 'uppercase' }}>
-              {gradeUp ? 'Pico · Nouveau grade !' : celebration ? 'Pico · Nouveau badge !' : xpIntro ? 'Pico · Tes premiers XP !' : reaction ? 'Pico · Débrief' : (askExamDate || dateSaved) ? 'Pico · Tes partiels' : 'Pico · Conseil du jour'}
+              {celebration ? 'Pico · Nouveau badge !' : reaction ? 'Pico · Débrief' : (askExamDate || dateSaved) ? 'Pico · Tes partiels' : 'Pico · Conseil du jour'}
             </span>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               <button onClick={close} aria-label="Fermer" style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#8a8ea8', padding: 2, display: 'flex' }}>
@@ -2658,19 +2209,7 @@ function PicoMascot({ data, todaySubject, firstName, onLaunchQCM, statsLoaded, h
             </div>
           </div>
 
-          {gradeUp ? (
-            /* Célébration : nouveau grade atteint */
-            <div style={{ textAlign: 'center' }}>
-              <div style={{ width: 64, height: 64, borderRadius: '50%', margin: '4px auto 8px', display: 'grid', placeItems: 'center', fontSize: 30, background: 'linear-gradient(135deg, #f4f1fe, #e4ddfb)', border: '2px solid #7c3aed', animation: 'picoBounce 1s ease-in-out 2' }}>
-                {gradeUp.emoji}
-              </div>
-              <p style={{ fontSize: 15, fontWeight: 800, color: '#0f1020', margin: '0 0 2px' }}>Grade {gradeUp.name} !</p>
-              <p style={{ fontSize: 12.5, color: '#2a2c44', margin: '0 0 10px', lineHeight: 1.5 }}>
-                Félicitations{firstName ? ` ${firstName}` : ''} ! 🎉 Ta régularité paie — tu montes en grade.
-                {gradeInfo?.next ? ` Prochain palier : ${gradeInfo.next.name} à ${gradeInfo.next.min} XP.` : ' Tu es au sommet !'}
-              </p>
-            </div>
-          ) : celebration ? (
+          {celebration ? (
             /* Célébration : nouveau badge débloqué */
             <div style={{ textAlign: 'center' }}>
               <div style={{ width: 64, height: 64, borderRadius: '50%', margin: '4px auto 8px', display: 'grid', placeItems: 'center', fontSize: 30, background: 'linear-gradient(135deg, #ece9ff, #ddd6fe)', border: '2px solid #4f46e5', animation: 'picoBounce 1s ease-in-out 2' }}>
@@ -2691,22 +2230,6 @@ function PicoMascot({ data, todaySubject, firstName, onLaunchQCM, statsLoaded, h
                   );
                 })}
               </div>
-            </div>
-          ) : xpIntro ? (
-            /* Explication des XP au premier gain */
-            <div>
-              <p style={{ fontSize: 13, color: '#2a2c44', lineHeight: 1.55, margin: '0 0 10px' }}>
-                {gradeInfo ? `${gradeInfo.total.toLocaleString('fr-FR')} XP au compteur` : 'Tes premiers XP sont là'} 🎉 Chaque bonne réponse t'en rapporte — et <strong>3× plus</strong> quand tu corriges une question de ta pile « À consolider ». Accumule-les pour grimper de Bizuth 🐣 jusqu'à Major de promo 👑 !
-              </p>
-              {onShowGrade && (
-                <button
-                  onClick={() => { close(); onShowGrade(); }}
-                  style={{ width: '100%', background: '#4f46e5', color: '#fff', border: 'none', borderRadius: 10, padding: '9px 14px', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}
-                  className="hover:bg-indigo-700 transition-colors"
-                >
-                  Voir mon grade →
-                </button>
-              )}
             </div>
           ) : !reaction && dateSaved ? (
             /* Confirmation après enregistrement de la date */
@@ -2844,7 +2367,7 @@ const FICHES_SUBJECT_ICONS = {
 };
 
 /* ===== COURS MODAL (full-screen, reste dans le dashboard) ===== */
-function CoursModal({ fiche, onClose }) {
+function CoursModal({ fiche, onClose, onLaunchQCM, hidden = false }) {
   const { isEssentiel, isLoaded } = usePremium();
   const [cours, setCours] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -2856,10 +2379,10 @@ function CoursModal({ fiche, onClose }) {
   const iconPath = FICHES_SUBJECT_ICONS[fiche.subject] || '';
 
   useEffect(() => {
-    const handleKey = (e) => { if (e.key === 'Escape') onClose(); };
+    const handleKey = (e) => { if (e.key === 'Escape' && !hidden) onClose(); };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [onClose]);
+  }, [onClose, hidden]);
 
   useEffect(() => {
     if (!fiche?.id || !isEssentiel || !isLoaded) { setLoading(false); return; }
@@ -2887,33 +2410,42 @@ function CoursModal({ fiche, onClose }) {
   }, [cours]);
 
   return (
-    <div style={{ position: 'fixed', inset: 0, zIndex: 400, background: '#f8f9fb', display: 'flex', flexDirection: 'column' }}>
-      {/* Header */}
-      <div style={{ flexShrink: 0, height: 56, padding: '0 20px', borderBottom: '1px solid #eef0f7', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: '#fff', boxShadow: '0 1px 4px rgba(15,16,32,0.06)' }}>
-        <button
-          onClick={onClose}
-          style={{ display: 'flex', alignItems: 'center', gap: 7, padding: '7px 14px', borderRadius: 10, background: '#f3f4f6', border: 'none', cursor: 'pointer', fontSize: 13, fontWeight: 600, color: '#374151' }}
-          className="hover:bg-gray-200 transition-colors"
-        >
-          <svg width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-            <path strokeLinecap="round" strokeLinejoin="round" d="M10.5 19.5 3 12m0 0 7.5-7.5M3 12h18" />
-          </svg>
-          Retour aux fiches
-        </button>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <div className={`w-7 h-7 rounded-lg ${cols.light} flex items-center justify-center`} style={{ flexShrink: 0 }}>
-            <svg className={`w-3.5 h-3.5 ${cols.icon}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-              <path strokeLinecap="round" strokeLinejoin="round" d={iconPath} />
-            </svg>
-          </div>
-          <span style={{ fontSize: 13, fontWeight: 700, color: '#0f1020', maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{fiche.title}</span>
-        </div>
-        <div style={{ width: 120 }} />
-      </div>
-
+    /* Sur ordinateur, le cours laisse la barre de menu visible à gauche (120 px), comme la sélection des QCM. */
+    <div className="left-0 md:left-[120px]" style={{ position: 'fixed', top: 0, right: 0, bottom: 0, zIndex: 400, background: '#f8f9fb', display: hidden ? 'none' : 'flex', flexDirection: 'column' }}>
       {/* Content */}
       <div ref={scrollRef} style={{ flex: 1, overflowY: 'auto', padding: '28px 16px' }}>
         <div style={{ maxWidth: 760, margin: '0 auto' }}>
+
+          {/* Barre de navigation : le même bouton retour que sur la page d'une fiche */}
+          <div className="flex flex-wrap items-center justify-between gap-2" style={{ marginBottom: 16 }}>
+            <button onClick={onClose} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: 'none', border: 'none', padding: 0, fontSize: 13, fontWeight: 700, color: '#5f6280', cursor: 'pointer' }} className="hover:text-indigo-700 transition-colors">
+              <svg width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.2"><path strokeLinecap="round" strokeLinejoin="round" d="M10.5 19.5 3 12m0 0 7.5-7.5M3 12h18" /></svg>
+              Retour &agrave; la fiche
+            </button>
+            {cours && (
+              <div style={{ display: 'flex', gap: 8 }}>
+                <CoursPdfButton
+                  fiche={fiche}
+                  subject={sub}
+                  cours={cours}
+                  label="Télécharger le cours en PDF"
+                  iconClassName="w-3.5 h-3.5"
+                  className="hover:border-indigo-300 transition-colors disabled:cursor-wait"
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: '#fff', border: '1px solid #e5e7f0', borderRadius: 10, padding: '8px 12px', fontSize: 12.5, fontWeight: 700, color: '#2a2c44', cursor: 'pointer' }}
+                />
+                {/* QCM rédigés à partir du texte du cours complet ; le cours reste ouvert, masqué pendant le QCM, et réapparaît ensuite */}
+                {cours.sections?.length > 0 && onLaunchQCM && (
+                  <button
+                    onClick={() => { onLaunchQCM({ type: 'custom', subject: fiche.subject, subjectName: sub?.name || '', title: fiche.title, content: cours.sections.map((sec) => `<h3>${sec.title || ''}</h3>${sec.content || ''}`).join('\n'), askCount: true, askSub: 'Cours complet', backLabel: 'Retour au cours' }); }}
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: '#4f46e5', border: 'none', borderRadius: 10, padding: '8px 14px', fontSize: 12.5, fontWeight: 700, color: '#fff', cursor: 'pointer' }}
+                    className="hover:bg-indigo-700 transition-colors"
+                  >
+                    Me tester sur ce cours
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
 
           {/* Loading */}
           {loading && (
@@ -2949,7 +2481,7 @@ function CoursModal({ fiche, onClose }) {
                   className="hover:border-indigo-300 hover:text-indigo-600 transition-all"
                 >
                   <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}><path strokeLinecap="round" strokeLinejoin="round" d="M10.5 19.5 3 12m0 0 7.5-7.5M3 12h18" /></svg>
-                  Retour aux fiches
+                  Retour &agrave; la fiche
                 </button>
                 <button
                   onClick={() => scrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' })}
@@ -2968,7 +2500,7 @@ function CoursModal({ fiche, onClose }) {
   );
 }
 
-function FichesSection({ initialSubject, onLaunchQCM, subjectOrder = null }) {
+function FichesSection({ initialSubject, onLaunchQCM, qcmOpen = false, subjectOrder = null }) {
   const [currentSubject, setCurrentSubject] = useState(initialSubject || 'all');
   const [search, setSearch] = useState('');
   const [selectedFiche, setSelectedFiche] = useState(null);
@@ -3054,127 +2586,19 @@ function FichesSection({ initialSubject, onLaunchQCM, subjectOrder = null }) {
           onOpenCours={(fiche) => setActiveCours(fiche)}
         />
       ) : (<>
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3" style={{ marginBottom: 16 }}>
-        <div>
-          <h2 style={{ fontSize: 20, fontWeight: 800, color: '#0f1020', margin: 0, letterSpacing: -0.4 }}>Fiches &amp; Cours</h2>
-          <p style={{ fontSize: 13, color: '#5f6280', margin: '4px 0 0' }}>{filteredFiches.length} fiche{filteredFiches.length > 1 ? 's' : ''}{currentSubject !== 'all' && activeSubjectObj ? ` · ${activeSubjectObj.name}` : ''}{readIds.size > 0 ? ` · ${[...readIds].filter(id => filteredFiches.some(f => f.id === id)).length} lue${[...readIds].filter(id => filteredFiches.some(f => f.id === id)).length > 1 ? 's' : ''}` : ''}</p>
-        </div>
-        {/* Search */}
-        <div style={{ position: 'relative' }}>
-          <svg style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: '#8a8ea8' }} width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-            <path strokeLinecap="round" strokeLinejoin="round" d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z" />
-          </svg>
-          <input
-            type="text"
-            placeholder="Rechercher une fiche..."
-            value={search}
-            onChange={e => setSearch(e.target.value)}
-            className="w-full sm:w-[220px]"
-            style={{ paddingLeft: 34, paddingRight: 12, paddingTop: 8, paddingBottom: 8, fontSize: 13, border: '1px solid #eef0f7', borderRadius: 10, outline: 'none', background: '#fff', color: '#2a2c44' }}
-          />
-        </div>
-      </div>
-
-      {/* Matières : petits rectangles, nom surligné au fluo de l'UE, UE de la fac d'abord */}
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 18 }}>
-        {(() => {
-          const totalAll = FICHES_DATA.length; const isSel = currentSubject === 'all';
-          return (
-            <button onClick={() => setCurrentSubject('all')} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '6px 12px', borderRadius: 8, fontSize: 12.5, fontWeight: 700, cursor: 'pointer', border: `1px solid ${isSel ? '#0f1020' : '#e5e7f0'}`, background: isSel ? '#0f1020' : '#fff', color: isSel ? '#fff' : '#2a2c44' }} className="transition-colors hover:border-gray-400">
-              Toutes <span style={{ fontSize: 11, fontWeight: 600, opacity: 0.7 }}>{totalAll}</span>
-            </button>
-          );
-        })()}
-        {SUBJECT_ORDER.map(id => SUBJECTS.find(s => s.id === id)).filter(Boolean).map(sub => {
-          const fluo = FLUO_HEX[sub.color] || FLUO_HEX.primary;
-          const st = subjectStats[sub.id] || { total: 0, read: 0 };
-          const isSel = currentSubject === sub.id;
-          const done = st.total > 0 && st.read === st.total;
-          const stroke = `linear-gradient(104deg, ${fluo}00 0.9%, ${fluo}${isSel ? 'e6' : '99'} 2.4%, ${fluo}${isSel ? 'bf' : '73'} 5.8%, ${fluo}${isSel ? '66' : '26'} 93%, ${fluo}${isSel ? 'cc' : '8c'} 96%, ${fluo}00 98%)`;
-          return (
-            <button key={sub.id} onClick={() => setCurrentSubject(sub.id)} title={`${st.read}/${st.total} lues`} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '6px 12px', borderRadius: 8, fontSize: 12.5, fontWeight: 700, cursor: 'pointer', border: `1px solid ${isSel ? '#c9cbe0' : '#e5e7f0'}`, background: '#fff', color: '#0f1020', boxShadow: isSel ? '0 0 0 2px #eef0f7' : 'none' }} className="transition-colors hover:border-gray-400">
-              <span style={{ backgroundImage: stroke, backgroundSize: '100% 62%', backgroundRepeat: 'no-repeat', backgroundPosition: '0 70%', padding: '0 4px', margin: '0 -4px', borderRadius: 2 }}>{sub.name}</span>
-              <span style={{ fontSize: 11, fontWeight: 600, color: '#8a8ea8' }}>{done ? '✓' : st.read > 0 ? `${st.read}/${st.total}` : st.total}</span>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Fiches grid */}
-      {filteredFiches.length === 0 ? (
-        <div style={{ textAlign: 'center', padding: '48px 24px', color: '#5f6280' }}>
-          <p style={{ fontSize: 15, fontWeight: 600, marginBottom: 6 }}>Aucune fiche trouvée</p>
-          <p style={{ fontSize: 13 }}>Essayez un autre terme de recherche ou changez de matière.</p>
-        </div>
-      ) : (() => {
-        const renderCard = (fiche) => {
-          const sub = SUBJECTS.find(s => s.id === fiche.subject);
-          const accent = FICHES_ACCENT_HEX[sub?.color] || FICHES_ACCENT_HEX.primary;
-          const fluo = FLUO_HEX[sub?.color] || FLUO_HEX.primary;
-          const isRead = readIds.has(fiche.id);
-          const mins = ficheReadingTime(fiche.content);
-          const open = () => openFiche(fiche);
-          // Petite fiche bristol : papier crème ligné, onglet de couleur, titre surligné au fluo, ruban adhésif.
-          return (
-            <div key={fiche.id} role="button" tabIndex={0} onClick={open} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } }}
-              className="fiche-bristol-mini group"
-              style={{ position: 'relative', backgroundColor: '#fff', borderRadius: 14, border: '1px solid #e5e7f0', cursor: 'pointer', padding: '14px 16px 12px 22px', display: 'flex', flexDirection: 'column', gap: 6, transition: 'transform .18s, box-shadow .18s', boxShadow: '0 2px 6px rgba(15,16,32,0.04)', backgroundImage: 'repeating-linear-gradient(transparent 0, transparent 21px, #eef0f4 21px, #eef0f4 22px)', backgroundPosition: '0 10px', overflow: 'visible' }}>
-              {/* marge rouge */}
-              <span aria-hidden="true" style={{ position: 'absolute', left: 12, top: 0, bottom: 0, width: 1.5, background: '#f6cfcf', borderRadius: 1 }} />
-              <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 }}>
-                <h3 style={{ fontSize: 14, fontWeight: 700, color: '#0f1020', lineHeight: '22px', margin: 0 }} className="group-hover:text-indigo-800 transition-colors">
-                  <span style={{ backgroundImage: `linear-gradient(104deg, ${fluo}00 0.9%, ${fluo}a6 2.4%, ${fluo}73 5.8%, ${fluo}26 93%, ${fluo}8c 96%, ${fluo}00 98%)`, backgroundSize: '100% 66%', backgroundRepeat: 'no-repeat', backgroundPosition: '0 65%', padding: '0 4px', margin: '0 -4px', borderRadius: 3, boxDecorationBreak: 'clone', WebkitBoxDecorationBreak: 'clone' }}>{fiche.title}</span>
-                </h3>
-                {isRead && (
-                  <span title="Lue" style={{ flexShrink: 0, width: 22, height: 22, borderRadius: '50%', background: '#dcfce7', border: '1px solid #bbf7d0', color: '#166534', display: 'grid', placeItems: 'center' }}>
-                    <svg width="11" height="11" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="3.5"><path strokeLinecap="round" strokeLinejoin="round" d="m4.5 12.75 6 6 9-13.5" /></svg>
-                  </span>
-                )}
-              </div>
-              <p style={{ fontSize: 12.5, color: '#5f6280', lineHeight: '22px', margin: 0, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{fiche.summary}</p>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 2, fontSize: 11.5, lineHeight: '22px' }}>
-                <span style={{ fontWeight: 700, color: '#4f46e5' }}>{isRead ? 'Relire' : 'Lire'} →</span>
-                <span style={{ color: '#9ca3af' }}>{mins} min</span>
-              </div>
-            </div>
-          );
-        };
-
-        // Groupement par matière quand « Toutes »
-        if (currentSubject === 'all') {
-          const groups = SUBJECT_ORDER
-            .map(sid => ({ sub: SUBJECTS.find(s => s.id === sid), items: filteredFiches.filter(f => f.subject === sid) }))
-            .filter(g => g.items.length > 0);
-          return (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 26 }}>
-              {groups.map(({ sub, items }) => {
-                const cols = FICHES_SUBJECT_COLORS[sub?.color] || FICHES_SUBJECT_COLORS.primary;
-                return (
-                  <div key={sub.id}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
-                      <span className={`w-6 h-6 rounded-lg ${cols.light} ${cols.border} border flex items-center justify-center shrink-0`}>
-                        <svg className={`w-3.5 h-3.5 ${cols.icon}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.6}><path strokeLinecap="round" strokeLinejoin="round" d={FICHES_SUBJECT_ICONS[sub.id] || ''} /></svg>
-                      </span>
-                      <h3 style={{ fontSize: 14, fontWeight: 800, color: '#0f1020', margin: 0 }}>{sub.name}</h3>
-                      <span style={{ fontSize: 11.5, color: '#8a8ea8' }}>{items.length} fiche{items.length > 1 ? 's' : ''}</span>
-                    </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))', gap: 12 }}>
-                      {items.map(renderCard)}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          );
-        }
-
-        return (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))', gap: 14, paddingTop: 6 }}>
-            {filteredFiches.map(renderCard)}
-          </div>
-        );
-      })()}
+      <FichesLibrary
+        fiches={FICHES_DATA}
+        subjects={SUBJECT_ORDER.map(id => SUBJECTS.find(s => s.id === id)).filter(Boolean)}
+        readIds={readIds}
+        readingTime={ficheReadingTime}
+        currentSubject={currentSubject}
+        onSubject={setCurrentSubject}
+        search={search}
+        onSearch={setSearch}
+        onOpen={(f) => openFiche(f)}
+        onOpenCours={(f) => setActiveCours(f)}
+        isEssentiel={isEssentiel}
+      />
 
       </>)}
 
@@ -3183,6 +2607,8 @@ function FichesSection({ initialSubject, onLaunchQCM, subjectOrder = null }) {
         <CoursModal
           fiche={activeCours}
           onClose={() => setActiveCours(null)}
+          onLaunchQCM={onLaunchQCM}
+          hidden={qcmOpen}
         />
       )}
     </div>
@@ -3221,6 +2647,9 @@ function FicheBristolPage({ fiche, fiches = [], isRead = false, onNavigate, onCl
               PDF
             </button>
           )}
+          {isEssentiel
+            ? <button onClick={() => onOpenCours(fiche)} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: '#0f1020', color: '#fff', border: 'none', borderRadius: 10, padding: '8px 14px', fontSize: 12.5, fontWeight: 700, cursor: 'pointer' }} className="hover:opacity-90 transition-opacity">Cours complet →</button>
+            : <Link href="/tarifs" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: '#fdf4e2', color: '#78350f', border: '1px solid #f4dcb0', borderRadius: 10, padding: '8px 14px', fontSize: 12.5, fontWeight: 700, textDecoration: 'none' }}>Cours complet · Premium</Link>}
           <button onClick={() => onLaunchQCM({ type: 'custom', subject: fiche.subject, subjectName: sub?.name || '', title: fiche.title, content: fiche.content, count: 5 })} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: '#4f46e5', border: 'none', borderRadius: 10, padding: '8px 14px', fontSize: 12.5, fontWeight: 700, color: '#fff', cursor: 'pointer' }} className="hover:bg-indigo-700 transition-colors">
             Me tester sur cette fiche
           </button>
@@ -3231,13 +2660,8 @@ function FicheBristolPage({ fiche, fiches = [], isRead = false, onNavigate, onCl
       <BristolCard fiche={fiche} subject={sub} isRead={isRead} />
 
       {/* Suite */}
-      <div style={{ marginTop: 18, display: 'grid', gridTemplateColumns: '1fr auto 1fr', alignItems: 'center', gap: 10 }}>
+      <div style={{ marginTop: 18, display: 'grid', gridTemplateColumns: '1fr 1fr', alignItems: 'center', gap: 10 }}>
         <div><NavBtn f={prevFiche} dir="prev" /></div>
-        <div>
-          {isEssentiel
-            ? <button onClick={() => onOpenCours(fiche)} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: '#0f1020', color: '#fff', border: 'none', borderRadius: 10, padding: '9px 16px', fontSize: 12.5, fontWeight: 700, cursor: 'pointer' }} className="hover:opacity-90 transition-opacity">Cours complet →</button>
-            : <Link href="/tarifs" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: '#fdf4e2', color: '#78350f', border: '1px solid #f4dcb0', borderRadius: 10, padding: '9px 16px', fontSize: 12.5, fontWeight: 700, textDecoration: 'none' }}>Cours complet · Premium</Link>}
-        </div>
         <div style={{ textAlign: 'right' }}><NavBtn f={nextFiche} dir="next" /></div>
       </div>
     </div>
@@ -3499,213 +2923,117 @@ function DashboardSideNav({ activeSection, setActiveSection, isPremiumPlus, tier
 
   const navItems = [
     {
-      id: 'overview', label: 'Accueil',
+      id: 'overview', label: 'Accueil', rgb: '79,70,229',
       icon: <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 6A2.25 2.25 0 0 1 6 3.75h2.25A2.25 2.25 0 0 1 10.5 6v2.25a2.25 2.25 0 0 1-2.25 2.25H6a2.25 2.25 0 0 1-2.25-2.25V6ZM3.75 15.75A2.25 2.25 0 0 1 6 13.5h2.25a2.25 2.25 0 0 1 2.25 2.25V18a2.25 2.25 0 0 1-2.25 2.25H6A2.25 2.25 0 0 1 3.75 18v-2.25ZM13.5 6a2.25 2.25 0 0 1 2.25-2.25H18A2.25 2.25 0 0 1 20.25 6v2.25A2.25 2.25 0 0 1 18 10.5h-2.25a2.25 2.25 0 0 1-2.25-2.25V6ZM13.5 15.75a2.25 2.25 0 0 1 2.25-2.25H18a2.25 2.25 0 0 1 2.25 2.25V18A2.25 2.25 0 0 1 18 20.25h-2.25a2.25 2.25 0 0 1-2.25-2.25v-2.25Z" />,
     },
     {
-      id: 'fiches', label: 'Fiches',
+      id: 'fiches', label: 'Fiches/Cours', sub: 'disponibles', rgb: '124,58,237',
       icon: <path strokeLinecap="round" strokeLinejoin="round" d="M12 6.042A8.967 8.967 0 0 0 6 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 0 1 6 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 0 1 6-2.292c1.052 0 2.062.18 3 .512v14.25A8.987 8.987 0 0 0 18 18a8.967 8.967 0 0 0-6 2.292m0-14.25v14.25" />,
     },
     {
-      id: 'progression', label: 'Progression', locked: !isPremiumPlus,
+      id: 'mescours', label: 'Mes cours', locked: false, rgb: '79,70,229',
+      icon: <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m6.75 12-3-3m0 0-3 3m3-3v6m-1.5-15H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 0 0-9-9Z" />,
+    },
+    {
+      id: 'progression', label: 'Progression', rgb: '47,111,237',
       icon: <path strokeLinecap="round" strokeLinejoin="round" d="M2.25 18 9 11.25l4.306 4.306a11.95 11.95 0 0 1 5.814-5.518l2.74-1.22m0 0-5.94-2.281m5.94 2.28-2.28 5.941" />,
     },
     {
-      id: 'objectifs', label: 'Objectifs', locked: !isPremiumPlus,
+      id: 'objectifs', label: 'Objectifs', locked: false, rgb: '5,150,105',
       icon: <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75 11.25 15 15 9.75M21 12c0 1.268-.63 2.39-1.593 3.068a3.745 3.745 0 0 1-1.043 3.296 3.745 3.745 0 0 1-3.296 1.043A3.745 3.745 0 0 1 12 21c-1.268 0-2.39-.63-3.068-1.593a3.746 3.746 0 0 1-3.296-1.043 3.745 3.745 0 0 1-1.043-3.296A3.745 3.745 0 0 1 3 12c0-1.268.63-2.39 1.593-3.068a3.745 3.745 0 0 1 1.043-3.296 3.746 3.746 0 0 1 3.296-1.043A3.746 3.746 0 0 1 12 3c1.268 0 2.39.63 3.068 1.593a3.746 3.746 0 0 1 3.296 1.043 3.746 3.746 0 0 1 1.043 3.296A3.745 3.745 0 0 1 21 12Z" />,
-    },
-    {
-      id: 'historique', label: 'Historique',
-      icon: <path strokeLinecap="round" strokeLinejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" />,
     },
   ];
 
   const initial = (user?.displayName?.[0] || user?.email?.[0] || '?').toUpperCase();
-  const rule = <span style={{ width: 30, height: 1, background: '#eef0f7', flexShrink: 0 }} />;
+  const accountActive = activeSection === 'account';
+  const lockPath = 'M16.5 10.5V6.75a4.5 4.5 0 1 0-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 0 0 2.25-2.25v-6.75a2.25 2.25 0 0 0-2.25-2.25H6.75a2.25 2.25 0 0 0-2.25 2.25v6.75a2.25 2.25 0 0 0 2.25 2.25Z';
 
+  /* Rail dans le langage « Fiches et cours » : carte blanche cerclée, chaque entrée prend la
+     couleur de sa page (pastille pleine + libellé coloré quand elle est active). */
   return (
-    <aside
-      className="hidden md:block"
-      style={{ flexShrink: 0, padding: 12, height: '100vh', boxSizing: 'border-box', position: 'sticky', top: 0 }}
-    >
-      <div style={{ width: 96, height: '100%', background: '#fff', border: '1px solid #eef0f7', borderRadius: 26, boxShadow: '0 6px 24px rgba(15,16,32,0.05)', overflow: 'hidden' }}>
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', height: '100%', padding: '18px 10px 16px' }}>
+    <aside className="hidden md:block" style={{ flexShrink: 0, padding: 12, height: '100vh', boxSizing: 'border-box', position: 'sticky', top: 0 }}>
+      <div className="font-jakarta" style={{ width: 96, height: '100%', background: '#fff', borderRadius: 28, boxShadow: 'inset 0 0 0 1px rgba(0,0,0,.06), 0 10px 30px rgba(15,16,32,.04)', overflow: 'hidden' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', height: '100%', padding: '18px 8px 16px' }}>
 
-          {/* ── Logo — retour à l'accueil du site ── */}
-          <Link href="/" title="Retour à l'accueil" style={{ display: 'block', textDecoration: 'none', flexShrink: 0 }}>
-            <div style={{ width: 40, height: 40, background: '#4f46e5', borderRadius: 12, display: 'grid', placeItems: 'center' }}>
-              <svg width="24" height="24" fill="none" viewBox="0 0 24 24" stroke="#fff" strokeWidth="2">
+          {/* Logo : retour au site */}
+          <Link href="/" title="Retour à l'accueil du site" style={{ display: 'block', textDecoration: 'none', flexShrink: 0 }}>
+            <span style={{ width: 42, height: 42, background: '#4f46e5', borderRadius: 13, display: 'grid', placeItems: 'center' }}>
+              <svg width="23" height="23" fill="none" viewBox="0 0 24 24" stroke="#fff" strokeWidth="2">
                 <path strokeLinecap="round" strokeLinejoin="round" d="M4.26 10.147a60.438 60.438 0 0 0-.491 6.347A48.62 48.62 0 0 1 12 20.904a48.62 48.62 0 0 1 8.232-4.41 60.46 60.46 0 0 0-.491-6.347m-15.482 0a50.636 50.636 0 0 0-2.658-.813A59.906 59.906 0 0 1 12 3.493a59.903 59.903 0 0 1 10.399 5.84c-.896.248-1.783.52-2.658.814m-15.482 0A50.717 50.717 0 0 1 12 13.489a50.702 50.702 0 0 1 7.74-3.342M6.75 15a.75.75 0 1 0 0-1.5.75.75 0 0 0 0 1.5Zm0 0v-3.675A55.378 55.378 0 0 1 12 8.443m-7.007 11.55A5.981 5.981 0 0 0 6.75 15.75v-1.5" />
               </svg>
-            </div>
+            </span>
           </Link>
-          <span style={{ width: 30, height: 1, background: '#eef0f7', margin: '16px 0 14px', flexShrink: 0 }} />
 
-          {/* ── Navigation ── */}
-          <div style={{ flex: 1, overflowY: 'auto', width: '100%', display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <span style={{ width: 32, height: 1, background: 'rgba(0,0,0,.07)', margin: '16px 0 12px', flexShrink: 0 }} />
+
+          {/* Navigation */}
+          <nav aria-label="Navigation du tableau de bord" style={{ flex: 1, overflowY: 'auto', width: '100%', display: 'flex', flexDirection: 'column', gap: 4 }}>
             {navItems.map((item) => {
               const isActive = activeSection === item.id;
               return (
                 <button
                   key={item.id}
+                  type="button"
+                  aria-current={isActive ? 'page' : undefined}
                   onClick={() => { if (item.id === 'fiches') onOpenFiches(null); else setActiveSection(item.id); }}
-                  title={item.locked ? `${item.label} — Premium requis` : item.label}
+                  title={item.locked ? `${item.label} — Premium requis` : [item.label, item.sub].filter(Boolean).join(' ')}
+                  className={isActive ? '' : 'hover:bg-[hsl(0_0%_96%)] transition-colors'}
                   style={{
-                    position: 'relative', width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 5,
-                    padding: '11px 4px 10px', borderRadius: 14, border: 'none',
-                    background: isActive ? '#f2f0fe' : 'transparent',
-                    color: isActive ? '#4f46e5' : '#2a2c44',
-                    cursor: 'pointer',
+                    position: 'relative', width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6,
+                    padding: '11px 2px 10px', border: 'none', borderRadius: 18, cursor: 'pointer',
+                    background: isActive ? `linear-gradient(rgba(${item.rgb},.11),rgba(${item.rgb},.11)), hsl(0 0% 96%)` : 'transparent',
+                    boxShadow: isActive ? `inset 0 0 0 1px rgba(${item.rgb},.16)` : 'none',
+                    color: isActive ? `rgb(${item.rgb})` : '#45454d',
                   }}
-                  className={isActive ? '' : 'hover:bg-gray-50 transition-colors'}
                 >
-                  {isActive && <span style={{ position: 'absolute', left: -10, top: 12, bottom: 12, width: 4, borderRadius: '0 4px 4px 0', background: '#4f46e5' }} />}
-                  <svg width="22" height="22" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.75">{item.icon}</svg>
-                  <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: -0.1, lineHeight: 1.15, textAlign: 'center' }}>{item.label}</span>
+                  <NavIcon name={item.id} active={isActive} size={23} />
+                  <span style={{ fontSize: 11, fontWeight: isActive ? 800 : 600, letterSpacing: -0.1, lineHeight: 1.15, textAlign: 'center' }}>
+                    {item.label}
+                    {item.sub && <span style={{ display: 'block', fontSize: 10, fontWeight: 600, opacity: 0.6, marginTop: 1 }}>{item.sub}</span>}
+                  </span>
                   {item.locked && (
-                    <svg width="11" height="11" fill="none" viewBox="0 0 24 24" stroke="#c1c3d4" strokeWidth="2.2" style={{ position: 'absolute', top: 8, right: 9 }}>
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 1 0-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 0 0 2.25-2.25v-6.75a2.25 2.25 0 0 0-2.25-2.25H6.75a2.25 2.25 0 0 0-2.25 2.25v6.75a2.25 2.25 0 0 0 2.25 2.25Z" />
-                    </svg>
+                    <svg width="10" height="10" fill="none" viewBox="0 0 24 24" stroke="#a0a0a8" strokeWidth="2.6" style={{ position: 'absolute', top: 9, right: 10 }}><path strokeLinecap="round" strokeLinejoin="round" d={lockPath} /></svg>
                   )}
                 </button>
               );
             })}
 
-            {/* Devenir Premium — tuile dorée (même style que le rail CRFPA), visible tant que
-                l'abonnement n'est pas actif */}
+            {/* Devenir Premium : petite capsule ambre, tant que l'abonnement n'est pas actif */}
             {!isPremiumPlus && (
-              <Link
-                href="/tarifs"
-                title={tier === 'gratuit' ? 'Devenir Premium' : 'Voir les offres'}
-                style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 7, padding: '12px 4px 10px', borderRadius: 14, textDecoration: 'none', marginTop: 4 }}
-                className="hover:bg-amber-50 transition-colors"
-              >
-                <span style={{ width: 40, height: 40, background: 'linear-gradient(135deg, #fbbf24, #f59e0b)', borderRadius: 12, display: 'grid', placeItems: 'center', boxShadow: '0 4px 10px rgba(245,158,11,0.3)' }}>
-                  <svg width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="#78350f" strokeWidth="1.9">
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75 11.25 15 15 9.75M21 12c0 1.268-.63 2.39-1.593 3.068a3.745 3.745 0 0 1-1.043 3.296 3.745 3.745 0 0 1-3.296 1.043A3.745 3.745 0 0 1 12 21c-1.268 0-2.39-.63-3.068-1.593a3.746 3.746 0 0 1-3.296-1.043 3.745 3.745 0 0 1-1.043-3.296A3.745 3.745 0 0 1 3 12c0-1.268.63-2.39 1.593-3.068a3.745 3.745 0 0 1 1.043-3.296 3.746 3.746 0 0 1 3.296-1.043A3.746 3.746 0 0 1 12 3c1.268 0 2.39.63 3.068 1.593a3.746 3.746 0 0 1 3.296 1.043 3.746 3.746 0 0 1 1.043 3.296A3.745 3.745 0 0 1 21 12Z" />
-                  </svg>
+              <Link href="/tarifs" title={tier === 'gratuit' ? 'Devenir Premium' : 'Voir les offres'}
+                className="hover:brightness-[0.97] transition"
+                style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, padding: '11px 4px 10px', margin: '8px 4px 0', borderRadius: 18, textDecoration: 'none', background: 'linear-gradient(rgba(217,119,6,.10),rgba(217,119,6,.10)), hsl(0 0% 95%)', boxShadow: 'inset 0 0 0 1px rgba(217,119,6,.16)' }}>
+                <span style={{ width: 34, height: 34, background: '#d97706', borderRadius: 11, display: 'grid', placeItems: 'center', color: '#fff' }}>
+                  <svg width="17" height="17" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.9"><path strokeLinecap="round" strokeLinejoin="round" d="M9.813 15.904 9 18.75l-.813-2.846a4.5 4.5 0 0 0-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 0 0 3.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 0 0 3.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 0 0-3.09 3.09Z" /></svg>
                 </span>
-                <span style={{ fontSize: 11, fontWeight: 800, color: '#d97706', textAlign: 'center', lineHeight: 1.2 }}>Devenir<br />Premium</span>
+                <span style={{ fontSize: 10.5, fontWeight: 800, color: '#b45309', textAlign: 'center', lineHeight: 1.2 }}>Devenir<br />Premium</span>
               </Link>
             )}
-          </div>
+          </nav>
 
-          {/* ── Bas : compte + déconnexion ── */}
-          <span style={{ width: 30, height: 1, background: '#eef0f7', margin: '12px 0', flexShrink: 0 }} />
+          {/* Bas : compte + déconnexion */}
+          <span style={{ width: 32, height: 1, background: 'rgba(0,0,0,.07)', margin: '12px 0', flexShrink: 0 }} />
           {user && (
-            <button
-              onClick={() => setActiveSection('account')}
+            <button type="button" onClick={() => setActiveSection('account')} aria-current={accountActive ? 'page' : undefined}
               title={`Mon compte — ${user.displayName || user.email}`}
-              style={{ width: 42, height: 42, borderRadius: '50%', background: activeSection === 'account' ? '#ece9ff' : '#f4f5f9', color: activeSection === 'account' ? '#4f46e5' : '#2a2c44', display: 'grid', placeItems: 'center', fontWeight: 800, fontSize: 15, border: 'none', cursor: 'pointer', flexShrink: 0 }}
-              className="hover:bg-indigo-50 transition-colors"
-            >
-              {initial}
+              className={accountActive ? '' : 'hover:bg-[hsl(0_0%_96%)] transition-colors'}
+              style={{ width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 5, padding: '8px 2px', border: 'none', borderRadius: 18, cursor: 'pointer', flexShrink: 0,
+                background: accountActive ? 'linear-gradient(rgba(79,70,229,.11),rgba(79,70,229,.11)), hsl(0 0% 96%)' : 'transparent',
+                boxShadow: accountActive ? 'inset 0 0 0 1px rgba(79,70,229,.16)' : 'none' }}>
+              <span style={{ width: 34, height: 34, borderRadius: '50%', background: '#4f46e5', color: '#fff', display: 'grid', placeItems: 'center', fontWeight: 800, fontSize: 14 }}>{initial}</span>
+              <span style={{ fontSize: 11, fontWeight: accountActive ? 800 : 600, color: accountActive ? '#4f46e5' : '#45454d', lineHeight: 1.15 }}>Compte</span>
             </button>
           )}
-          <button
-            onClick={handleLogout}
-            title="Se déconnecter"
-            style={{ marginTop: 10, width: 38, height: 38, borderRadius: 12, background: 'transparent', border: 'none', color: '#2a2c44', display: 'grid', placeItems: 'center', cursor: 'pointer', flexShrink: 0 }}
-            className="hover:bg-rose-50 hover:text-[#e45770] transition-colors"
-          >
-            <svg width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.9">
+          <button type="button" onClick={handleLogout} title="Se déconnecter" aria-label="Se déconnecter"
+            className="hover:bg-red-50 hover:text-red-600 transition-colors"
+            style={{ marginTop: 8, width: 38, height: 38, borderRadius: 12, background: 'transparent', border: 'none', color: '#8a8a93', display: 'grid', placeItems: 'center', cursor: 'pointer', flexShrink: 0 }}>
+            <svg width="19" height="19" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.9">
               <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0 0 13.5 3h-6a2.25 2.25 0 0 0-2.25 2.25v13.5A2.25 2.25 0 0 0 7.5 21h6a2.25 2.25 0 0 0 2.25-2.25V15m3 0 3-3m0 0-3-3m3 3H9" />
             </svg>
           </button>
         </div>
       </div>
     </aside>
-  );
-}
-
-/* ============================================================
-   HERO FOCUS CARDS
-   ============================================================ */
-function HeroFocusEmpty() {
-  return (
-    <div style={{ borderRadius: 18, padding: '20px 28px', flexShrink: 0, background: 'linear-gradient(135deg, #312c6e 0%, #4f46e5 60%, #8257f9 100%)', color: '#fff', position: 'relative', overflow: 'hidden' }}>
-      <div style={{ position: 'absolute', top: -40, right: -40, width: 200, height: 200, borderRadius: '50%', background: 'rgba(255,255,255,0.06)', pointerEvents: 'none' }} />
-      <div style={{ position: 'absolute', bottom: -60, left: -30, width: 160, height: 160, borderRadius: '50%', background: 'rgba(255,255,255,0.04)', pointerEvents: 'none' }} />
-      <div style={{ position: 'relative' }}>
-        <div style={{ fontSize: 10.5, letterSpacing: 1.6, fontWeight: 700, opacity: 0.75, marginBottom: 8 }}>BIENVENUE</div>
-        <div className="font-jakarta" style={{ fontSize: 24, fontWeight: 800, lineHeight: 1.15, letterSpacing: -0.6, marginBottom: 8 }}>
-          Prêt pour votre premier QCM ?
-        </div>
-        <div style={{ fontSize: 13.5, opacity: 0.85, lineHeight: 1.45, maxWidth: 520 }}>
-          Choisissez ci-dessous si vous voulez réviser par matière ou à partir d'une fiche de cours.
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function HeroFocusFilled({ todaySubject, weekSessions, currentStreak, onLaunchQCM }) {
-  const weekTarget = 10;
-  const weekPct = Math.min(1, weekSessions / weekTarget);
-  const circumference = 2 * Math.PI * 32;
-
-  return (
-    <div style={{ borderRadius: 18, padding: '20px 28px', flexShrink: 0, background: 'linear-gradient(135deg, #312c6e 0%, #4f46e5 100%)', color: '#fff', position: 'relative', overflow: 'hidden' }}>
-      <div style={{ position: 'absolute', top: -50, right: -50, width: 240, height: 240, borderRadius: '50%', background: 'rgba(255,255,255,0.05)', pointerEvents: 'none' }} />
-      <div className="grid grid-cols-1 md:grid-cols-[1fr_260px]" style={{ position: 'relative', gap: 24, alignItems: 'center' }}>
-        <div>
-          {currentStreak > 0 && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-              <span>🔥</span>
-              <span style={{ fontSize: 10.5, letterSpacing: 1.4, fontWeight: 700, opacity: 0.9 }}>JOUR {currentStreak} · STREAK</span>
-            </div>
-          )}
-          <div className="font-jakarta" style={{ fontSize: 24, fontWeight: 800, lineHeight: 1.15, letterSpacing: -0.6, marginBottom: 8 }}>
-            {todaySubject
-              ? `Aujourd'hui : 30 min sur ${todaySubject.name}`
-              : 'Continuez sur votre lancée !'}
-          </div>
-          <div style={{ fontSize: 13.5, opacity: 0.85, lineHeight: 1.45, maxWidth: 480, marginBottom: 16 }}>
-            {todaySubject
-              ? `Basé sur vos scores, c'est la matière qui vous bloque le plus. Objectif : passer de ${todaySubject.avg}% à ${Math.min(100, todaySubject.avg + 13)}% cette semaine.`
-              : 'Votre progression est sur la bonne voie. Continuez à pratiquer régulièrement.'}
-          </div>
-          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-            <button
-              onClick={() => onLaunchQCM(todaySubject
-                ? { type: 'custom', subject: todaySubject.id, subjectName: todaySubject.name, title: todaySubject.name }
-                : { initialView: 'modeChoice', subjectName: 'QCM', title: 'QCM' }
-              )}
-              style={{ background: '#fff', color: '#4f46e5', borderRadius: 10, padding: '9px 18px', fontWeight: 700, fontSize: 13.5, border: 'none', cursor: 'pointer' }}
-            >
-              {todaySubject ? `Réviser — ${todaySubject.name} →` : 'Lancer un QCM →'}
-            </button>
-            <button
-              onClick={() => onLaunchQCM({ initialView: 'modeChoice', subjectName: 'QCM', title: 'QCM' })}
-              style={{ background: 'transparent', color: '#fff', border: '1px solid rgba(255,255,255,0.4)', borderRadius: 10, padding: '9px 14px', fontWeight: 500, fontSize: 13.5, cursor: 'pointer' }}
-            >
-              Changer de sujet
-            </button>
-          </div>
-        </div>
-        <div className="hidden md:block">
-          <div style={{ fontSize: 10.5, letterSpacing: 1.2, fontWeight: 700, opacity: 0.8, marginBottom: 10 }}>OBJECTIF DE LA SEMAINE</div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-            <svg width="72" height="72" viewBox="0 0 80 80">
-              <circle cx="40" cy="40" r="32" fill="none" stroke="rgba(255,255,255,0.2)" strokeWidth="8" />
-              <circle cx="40" cy="40" r="32" fill="none" stroke="#fff" strokeWidth="8"
-                strokeDasharray={circumference}
-                strokeDashoffset={circumference * (1 - weekPct)}
-                strokeLinecap="round" transform="rotate(-90 40 40)" />
-              <text x="40" y="46" textAnchor="middle" fontSize="18" fontWeight="800" fill="#fff">{weekSessions}/{weekTarget}</text>
-            </svg>
-            <div>
-              <div style={{ fontSize: 13.5, fontWeight: 600 }}>Sessions effectuées</div>
-              <div style={{ fontSize: 12, opacity: 0.8, marginTop: 2 }}>
-                {weekTarget - weekSessions > 0
-                  ? `Plus que ${weekTarget - weekSessions} pour l'objectif`
-                  : 'Objectif atteint 🎉'}
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
   );
 }
 
@@ -3971,186 +3299,6 @@ function QuickActionCards({ onLaunchQCM, onLaunchExamen, todaySubject, subjects 
 }
 
 /* ============================================================
-   HOW IT WORKS (empty state card)
-   ============================================================ */
-function HowItWorksCard() {
-  const steps = [
-    { n: 1, t: 'Passez le QCM de calibrage', d: '20 questions réparties sur les 6 matières' },
-    { n: 2, t: 'Recevez votre plan personnalisé', d: 'On identifie vos points faibles et vos priorités' },
-    { n: 3, t: 'Révisez chaque jour', d: '30 min suffisent pour progresser et maintenir votre streak' },
-  ];
-  return (
-    <div style={{ background: '#fff', borderRadius: 14, border: '1px solid #eef0f7', padding: '18px 20px', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-      <div className="font-jakarta" style={{ fontSize: 15, fontWeight: 700, marginBottom: 12, color: '#0f1020' }}>Comment ça marche</div>
-      <div style={{ display: 'flex', flexDirection: 'column' }}>
-        {steps.map((s, i) => (
-          <div key={s.n} style={{ display: 'flex', gap: 12, padding: '11px 0', borderTop: i === 0 ? 'none' : '1px solid #f3f4f8' }}>
-            <div style={{ width: 26, height: 26, borderRadius: '50%', background: '#ece9ff', color: '#4f46e5', display: 'grid', placeItems: 'center', fontWeight: 700, fontSize: 12.5, flexShrink: 0 }}>{s.n}</div>
-            <div>
-              <div style={{ fontWeight: 600, fontSize: 13.5, color: '#0f1020' }}>{s.t}</div>
-              <div style={{ fontSize: 12, color: '#5f6280', marginTop: 2 }}>{s.d}</div>
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-/* ============================================================
-   SUBJECT PICKER CARD (onboarding empty state)
-   ============================================================ */
-const SUBJECT_PICKER_DATA = [
-  { code: 'UE1', id: 'chimie',      name: 'Chimie / Biochimie',  accent: '#059669', bg: '#ecfdf5', border: '#a7f3d0' },
-  { code: 'UE2', id: 'biocell',     name: 'Biologie cellulaire', accent: '#7c3aed', bg: '#f5f3ff', border: '#ddd6fe' },
-  { code: 'UE3', id: 'biophysique', name: 'Biophysique',          accent: '#d97706', bg: '#fffbeb', border: '#fde68a' },
-  { code: 'UE4', id: 'biostats',    name: 'Biostatistiques',      accent: '#0891b2', bg: '#ecfeff', border: '#a5f3fc' },
-  { code: 'UE5', id: 'anatomie',    name: 'Anatomie',             accent: '#4f46e5', bg: '#eef2ff', border: '#c7d2fe' },
-  { code: 'UE6', id: 'ssh',         name: 'SSH / Éthique',        accent: '#e11d48', bg: '#fff1f2', border: '#fecdd3' },
-];
-
-function OnboardingPickerCard({ onLaunchQCM }) {
-  const [tab, setTab] = useState('subject');
-  const [customTopic, setCustomTopic] = useState('');
-  const [selectedSubject, setSelectedSubject] = useState(null);
-  const [qCount, setQCount] = useState(10);
-
-  const TABS = [
-    { key: 'subject', label: 'Par matière' },
-    { key: 'fiche',   label: 'Par fiche de cours' },
-    { key: 'custom',  label: 'Sujet libre' },
-  ];
-
-  const handleCustomSubmit = () => {
-    if (!customTopic.trim()) return;
-    onLaunchQCM({ type: 'custom', subject: null, subjectName: customTopic.trim(), title: customTopic.trim() });
-  };
-
-  const handleSubjectLaunch = () => {
-    if (!selectedSubject) return;
-    const s = SUBJECT_PICKER_DATA.find(x => x.id === selectedSubject);
-    onLaunchQCM({ type: 'custom', subject: selectedSubject, subjectName: s?.name || selectedSubject, title: s?.name || selectedSubject, count: qCount });
-  };
-
-  return (
-    <div style={{ background: '#fff', borderRadius: 14, border: '1px solid #eef0f7', padding: '14px 18px', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-      {/* Phrase d'intro */}
-      <p style={{ fontSize: 12.5, color: '#5f6280', margin: '0 0 12px', lineHeight: 1.5, flexShrink: 0 }}>
-        Lancez votre premier QCM <strong style={{ color: '#0f1020' }}>par matière</strong>, à partir d'une <strong style={{ color: '#0f1020' }}>fiche de cours</strong> ou sur un <strong style={{ color: '#0f1020' }}>sujet de votre choix</strong>.
-      </p>
-
-      {/* Onglets */}
-      <div style={{ display: 'flex', gap: 5, marginBottom: 12, flexShrink: 0, flexWrap: 'wrap' }}>
-        {TABS.map(t => (
-          <button key={t.key} onClick={() => { setTab(t.key); setSelectedSubject(null); }} style={{ padding: '5px 12px', borderRadius: 8, fontSize: 12, fontWeight: 600, border: 'none', cursor: 'pointer', transition: 'all .15s', background: tab === t.key ? '#4f46e5' : '#f3f4f8', color: tab === t.key ? '#fff' : '#5f6280' }}>
-            {t.label}
-          </button>
-        ))}
-      </div>
-
-      {/* Contenu onglet Matière */}
-      {tab === 'subject' && (
-        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 8, overflowY: 'auto' }}>
-          {/* Grille de sélection */}
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 7 }}>
-            {SUBJECT_PICKER_DATA.map(({ code, id, name, accent, bg, border }) => {
-              const isSelected = selectedSubject === id;
-              return (
-                <button key={id} onClick={() => setSelectedSubject(isSelected ? null : id)}
-                  style={{ padding: '9px 12px', borderRadius: 10, border: `1.5px solid ${isSelected ? accent : border}`, background: isSelected ? accent : bg, textDecoration: 'none', display: 'block', textAlign: 'left', cursor: 'pointer', transition: 'all .15s', boxShadow: isSelected ? `0 2px 8px ${accent}33` : 'none' }}
-                >
-                  <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: 1.2, color: isSelected ? 'rgba(255,255,255,0.75)' : accent, marginBottom: 2 }}>{code}</div>
-                  <div style={{ fontSize: 12, fontWeight: 600, color: isSelected ? '#fff' : '#0f1020' }}>{name}</div>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Panneau de configuration (visible quand une matière est sélectionnée) */}
-          {selectedSubject && (() => {
-            const s = SUBJECT_PICKER_DATA.find(x => x.id === selectedSubject);
-            return (
-              <div style={{ background: '#f7f8ff', borderRadius: 10, border: '1.5px solid #e2e4f8', padding: '11px 14px', display: 'flex', flexDirection: 'column', gap: 9, flexShrink: 0 }}>
-                <p style={{ margin: 0, fontSize: 12, color: '#5f6280', lineHeight: 1.45 }}>
-                  Le QCM portera sur <strong style={{ color: '#0f1020' }}>l'ensemble de la matière {s.name}</strong>. Combien de questions ?
-                </p>
-                <div style={{ display: 'flex', gap: 6 }}>
-                  {[5, 10, 20, 30].map(n => (
-                    <button key={n} onClick={() => setQCount(n)}
-                      style={{ flex: 1, padding: '6px 0', borderRadius: 8, fontSize: 12.5, fontWeight: 700, border: `1.5px solid ${qCount === n ? s.accent : '#e2e4f0'}`, background: qCount === n ? s.accent : '#fff', color: qCount === n ? '#fff' : '#5f6280', cursor: 'pointer', transition: 'all .15s' }}
-                    >
-                      {n}
-                    </button>
-                  ))}
-                </div>
-                <button onClick={handleSubjectLaunch}
-                  style={{ padding: '9px 0', borderRadius: 10, fontSize: 13, fontWeight: 700, border: 'none', cursor: 'pointer', background: s.accent, color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 7, transition: 'opacity .15s' }}
-                  className="hover:opacity-90"
-                >
-                  <svg width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5"><path strokeLinecap="round" strokeLinejoin="round" d="m5.25 4.5 7.5 7.5-7.5 7.5m6-15 7.5 7.5-7.5 7.5" /></svg>
-                  Lancer le QCM · {qCount} questions
-                </button>
-              </div>
-            );
-          })()}
-        </div>
-      )}
-
-      {/* Contenu onglet Fiche */}
-      {tab === 'fiche' && (
-        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 8, overflowY: 'auto' }}>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-            {SUBJECT_PICKER_DATA.map(({ code, id, name, accent, bg, border }) => (
-              <button key={id}
-                onClick={() => onLaunchQCM({ initialView: 'fichesSelection', initialSubjectFilter: id, subjectName: name, title: name })}
-                style={{ padding: '10px 12px', borderRadius: 10, border: `1.5px solid ${border}`, background: bg, textDecoration: 'none', display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', textAlign: 'left', transition: 'all .15s' }}
-                className="hover:-translate-y-0.5 hover:shadow-sm transition-all"
-              >
-                <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: 1.2, color: accent, minWidth: 28 }}>{code}</div>
-                <div style={{ fontSize: 12, fontWeight: 600, color: '#0f1020', lineHeight: 1.3 }}>{name}</div>
-              </button>
-            ))}
-          </div>
-          <button
-            onClick={() => onLaunchQCM({ initialView: 'fichesSelection', subjectName: 'Toutes les fiches', title: 'Toutes les fiches' })}
-            style={{ marginTop: 2, display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, fontWeight: 600, color: '#4f46e5', background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}
-          >
-            Voir toutes les fiches →
-          </button>
-        </div>
-      )}
-
-      {/* Contenu onglet Sujet libre */}
-      {tab === 'custom' && (
-        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <p style={{ fontSize: 12.5, color: '#5f6280', margin: 0, lineHeight: 1.5 }}>
-            Entrez n'importe quel sujet du programme — l'IA génère un QCM ciblé.
-          </p>
-          <input
-            type="text"
-            placeholder="Ex : cycle de Krebs, loi de Beer-Lambert…"
-            value={customTopic}
-            onChange={e => setCustomTopic(e.target.value)}
-            onKeyDown={e => { if (e.key === 'Enter') handleCustomSubmit(); }}
-            style={{ width: '100%', padding: '10px 14px', borderRadius: 10, border: '1.5px solid #e2e4f0', fontSize: 13, color: '#0f1020', outline: 'none', background: '#fafafa', boxSizing: 'border-box', transition: 'border-color .15s' }}
-            onFocus={e => { e.target.style.borderColor = '#4f46e5'; e.target.style.background = '#fff'; }}
-            onBlur={e => { e.target.style.borderColor = '#e2e4f0'; e.target.style.background = '#fafafa'; }}
-          />
-          <button
-            onClick={handleCustomSubmit}
-            disabled={!customTopic.trim()}
-            style={{ padding: '10px 0', borderRadius: 10, fontSize: 13, fontWeight: 700, border: 'none', cursor: customTopic.trim() ? 'pointer' : 'not-allowed', background: customTopic.trim() ? '#4f46e5' : '#e9eaf3', color: customTopic.trim() ? '#fff' : '#a0a3bb', transition: 'all .15s', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 7 }}
-          >
-            <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5"><path strokeLinecap="round" strokeLinejoin="round" d="m5.25 4.5 7.5 7.5-7.5 7.5m6-15 7.5 7.5-7.5 7.5" /></svg>
-            Générer mon QCM
-          </button>
-        </div>
-      )}
-    </div>
-  );
-}
-
-/* ============================================================
    STAT CARD
    ============================================================ */
 /* ============================================================
@@ -4212,436 +3360,6 @@ function StatCard({ label, value, icon, badge, trend, sublabel, tint, hint }) {
         </div>
         {hint && <p className="text-[11px] text-gray-400 mt-1">{hint}</p>}
       </div>
-    </div>
-  );
-}
-
-/* ============================================================
-   RECOMMENDATION CARD
-   ============================================================ */
-function RecommendationCard({ rec }) {
-  const colorConfig = {
-    rose:  { bg: 'bg-rose-50',   border: 'border-rose-100',  badge: 'bg-rose-100 text-rose-700',   ring: 'bg-rose-100 text-rose-600',   score: 'text-rose-600'   },
-    amber: { bg: 'bg-amber-50',  border: 'border-amber-100', badge: 'bg-amber-100 text-amber-700', ring: 'bg-amber-100 text-amber-600', score: 'text-amber-600'  },
-    sky:   { bg: 'bg-sky-50',    border: 'border-sky-100',   badge: 'bg-sky-100 text-sky-700',     ring: 'bg-sky-100 text-sky-600',     score: 'text-sky-600'    },
-  };
-  const c = colorConfig[rec.scoreColor] || colorConfig.sky;
-  const colors = SUBJECT_COLORS[rec.color] || SUBJECT_COLORS.primary;
-
-  return (
-    <Link
-      href="/qcm"
-      className={`group ${c.bg} border ${c.border} rounded-2xl p-5 flex flex-col gap-3 hover:-translate-y-1 hover:shadow-md transition-all`}
-    >
-      <span className={`self-start text-xs font-bold px-2.5 py-1 rounded-full ${colors.badge}`}>
-        {rec.name}
-      </span>
-      <div className="flex-1">
-        <p className="text-xs text-gray-500 mt-1">{rec.count} session{rec.count > 1 ? 's' : ''} effectuée{rec.count > 1 ? 's' : ''}</p>
-      </div>
-      <div className="flex items-center justify-between">
-        <p className="text-xs text-gray-500 font-medium">{rec.reason}</p>
-        <div className={`w-9 h-9 rounded-full flex items-center justify-center text-xs font-black ${c.ring}`}>
-          {rec.avg}%
-        </div>
-      </div>
-    </Link>
-  );
-}
-
-/* ============================================================
-   EMPTY STATE
-   ============================================================ */
-function EmptyState({ title, description, ctaHref, ctaLabel, onCta, userName }) {
-  const displayTitle = userName ? `Prêt${userName ? ' ' + userName : ''} ?` : title;
-  const displayDesc = userName
-    ? 'Lancez un premier QCM pour calibrer votre niveau. Vos stats s\'afficheront ici en temps réel.'
-    : description;
-
-  const ctaClass = "inline-flex px-6 py-3 bg-primary-600 text-white text-sm font-semibold rounded-xl hover:bg-primary-700 transition-colors shadow-lg shadow-primary-600/25";
-
-  return (
-    <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-12 text-center">
-      <div className="w-16 h-16 bg-primary-50 rounded-2xl flex items-center justify-center mx-auto mb-5">
-        <svg className="w-8 h-8 text-primary-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.5">
-          <path strokeLinecap="round" strokeLinejoin="round" d="M9.813 15.904 9 18.75l-.813-2.846a4.5 4.5 0 0 0-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 0 0 3.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 0 0 3.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 0 0-3.09 3.09ZM18.259 8.715 18 9.75l-.259-1.035a3.375 3.375 0 0 0-2.455-2.456L14.25 6l1.036-.259a3.375 3.375 0 0 0 2.455-2.456L18 2.25l.259 1.035a3.375 3.375 0 0 0 2.456 2.456L21.75 6l-1.035.259a3.375 3.375 0 0 0-2.456 2.456Z" />
-        </svg>
-      </div>
-      <h3 className="text-xl font-bold text-gray-900 mb-2">{userName ? displayTitle : title}</h3>
-      <p className="text-sm text-gray-500 mb-6 max-w-sm mx-auto">{userName ? displayDesc : description}</p>
-      {onCta && (
-        <button onClick={onCta} className={ctaClass}>
-          {ctaLabel || 'Commencer maintenant'}
-        </button>
-      )}
-      {!onCta && ctaHref && (
-        <Link href={ctaHref} className={ctaClass}>
-          {ctaLabel || 'Commencer maintenant'}
-        </Link>
-      )}
-    </div>
-  );
-}
-
-/* ============================================================
-   ACCOUNT SECTION
-   ============================================================ */
-/* Profil de révision : ce qui permet au site de s'adapter (faculté, voie, temps, barème). */
-/* Liste déroulante sur mesure : bouton + panneau (rôle listbox) avec recherche pour les longues
-   listes, sous-titres, badge, navigation clavier (flèches, Entrée, Échap) et fermeture au clic dehors. */
-function FancySelect({ value, onChange, placeholder = 'Choisir…', icon, accent = false, options = [], searchable = false }) {
-  const [open, setOpen] = useState(false);
-  const [q, setQ] = useState('');
-  const [hi, setHi] = useState(-1);
-  const ref = useRef(null); const listRef = useRef(null); const searchRef = useRef(null);
-  const selected = options.find(o => o.value === value) || null;
-  const norm = (t) => (t || '').toString().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-  const visible = q ? options.filter(o => norm(`${o.label} ${o.sub || ''}`).includes(norm(q))) : options;
-  useEffect(() => {
-    if (!open) return;
-    const close = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
-    document.addEventListener('mousedown', close); return () => document.removeEventListener('mousedown', close);
-  }, [open]);
-  useEffect(() => {
-    if (!open) { setQ(''); setHi(-1); return; }
-    setHi(Math.max(0, visible.findIndex(o => o.value === value)));
-    setTimeout(() => searchRef.current?.focus(), 0);
-  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    if (!open || hi < 0 || !listRef.current) return;
-    listRef.current.children[hi]?.scrollIntoView({ block: 'nearest' });
-  }, [hi, open]);
-  const pick = (o) => { onChange(o.value); setOpen(false); };
-  const onKey = (e) => {
-    if (!open && (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); setOpen(true); return; }
-    if (!open) return;
-    if (e.key === 'Escape') { e.preventDefault(); setOpen(false); }
-    else if (e.key === 'ArrowDown') { e.preventDefault(); setHi(h => Math.min(visible.length - 1, h + 1)); }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); setHi(h => Math.max(0, h - 1)); }
-    else if (e.key === 'Enter') { e.preventDefault(); if (visible[hi]) pick(visible[hi]); }
-  };
-  const empty = !selected;
-  return (
-    <div ref={ref} className="relative" onKeyDown={onKey}>
-      <button type="button" onClick={() => setOpen(o => !o)} aria-haspopup="listbox" aria-expanded={open}
-        className={`w-full flex items-center gap-2.5 ${icon ? 'pl-3.5' : 'pl-3.5'} pr-3 py-2.5 rounded-xl border text-sm text-left transition-colors focus:outline-none focus:ring-[3px] focus:ring-indigo-100 focus:border-indigo-400 ${open ? 'border-indigo-400 ring-[3px] ring-indigo-100' : ''} ${accent ? 'border-indigo-300 bg-indigo-50/60 hover:bg-indigo-50' : 'border-gray-200 bg-[#fafafe] hover:border-indigo-300 hover:bg-white'}`}>
-        {icon && <svg className={`w-4 h-4 shrink-0 ${empty ? 'text-gray-400' : 'text-indigo-500'}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.8">{icon}</svg>}
-        <span className={`flex-1 min-w-0 truncate ${empty ? 'text-gray-400 font-medium' : 'text-gray-900 font-semibold'}`}>{selected ? selected.label : placeholder}</span>
-        {selected?.badge && <span className="shrink-0 rounded-full bg-indigo-100 text-indigo-700 text-[10px] font-bold px-2 py-0.5">{selected.badge}</span>}
-        <svg className={`w-4 h-4 shrink-0 text-gray-400 transition-transform ${open ? 'rotate-180 text-indigo-500' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.2"><path strokeLinecap="round" strokeLinejoin="round" d="m19.5 8.25-7.5 7.5-7.5-7.5" /></svg>
-      </button>
-      {open && (
-        <div className="absolute z-40 left-0 right-0 mt-1.5 rounded-xl border border-gray-200 bg-white shadow-xl shadow-slate-900/10 overflow-hidden" style={{ minWidth: 320 }}>
-          {searchable && (
-            <div className="relative border-b border-gray-100">
-              <svg className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z" /></svg>
-              <input ref={searchRef} value={q} onChange={e => { setQ(e.target.value); setHi(0); }} placeholder="Rechercher…" className="w-full pl-9 pr-3 py-2.5 text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none bg-white" />
-            </div>
-          )}
-          <ul ref={listRef} role="listbox" className="max-h-64 overflow-y-auto py-1">
-            {visible.length === 0 && <li className="px-3.5 py-3 text-sm text-gray-400">Aucun résultat</li>}
-            {visible.map((o, i) => {
-              const isSel = o.value === value; const isHi = i === hi;
-              return (
-                <li key={o.value || '_'} role="option" aria-selected={isSel} onMouseEnter={() => setHi(i)} onMouseDown={(e) => e.preventDefault()} onClick={() => pick(o)}
-                  className={`flex items-center gap-2.5 px-3.5 py-2 cursor-pointer text-sm ${isHi ? 'bg-indigo-50' : ''}`}>
-                  <span className="flex-1 min-w-0">
-                    <span className={`block truncate ${isSel ? 'font-bold text-indigo-700' : 'font-semibold text-gray-900'}`}>{o.label}</span>
-                    {o.sub && <span className="block text-[11.5px] text-gray-500 leading-snug">{o.sub}</span>}
-                  </span>
-                  {o.badge && <span className="shrink-0 rounded-full bg-indigo-100 text-indigo-700 text-[10px] font-bold px-2 py-0.5">{o.badge}</span>}
-                  {isSel && <svg className="w-4 h-4 shrink-0 text-indigo-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5"><path strokeLinecap="round" strokeLinejoin="round" d="m4.5 12.75 6 6 9-13.5" /></svg>}
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function ProfileCard({ user }) {
-  const initial = getProfile(user);
-  const explicitBareme = user?.user_metadata?.profile?.bareme || null; // choisi par l'étudiant (ou pré-rempli) ?
-  const [form, setForm] = useState({ fac: initial.fac || '', voie: initial.voie || '', bareme: explicitBareme || mccFor(initial.fac)?.bareme || 'partiel' });
-  const mcc = mccFor(form.fac);
-  const onFacChange = (fac) => setForm(f => ({ ...f, fac, bareme: mccFor(fac)?.bareme || f.bareme }));
-  // Confirmations des étudiants de la fac (agrégées côté serveur, cache une heure)
-  const [stats, setStats] = useState(null);
-  useEffect(() => {
-    if (!form.fac) { setStats(null); return; }
-    let on = true;
-    fetch(`/api/fac-stats?fac=${encodeURIComponent(form.fac)}`).then(r => r.ok ? r.json() : null).then(d => { if (on) setStats(d); }).catch(() => {});
-    return () => { on = false; };
-  }, [form.fac]);
-  const [saving, setSaving] = useState(false); const [msg, setMsg] = useState(null);
-  const persist = async (extra = {}) => {
-    setSaving(true); setMsg(null);
-    try {
-      const profile = { ...initial, fac: form.fac || null, voie: form.voie || null, bareme: form.bareme, ...extra };
-      const { error } = await supabase.auth.updateUser({ data: { profile } });
-      if (error) throw error;
-      return true;
-    } catch (e) { setMsg({ ok: false, t: e.message || 'Erreur' }); return false; } finally { setSaving(false); }
-  };
-  const save = async () => { if (await persist()) setMsg({ ok: true, t: 'Profil enregistré.' }); };
-  const confirm = async () => {
-    const vote = { fac: form.fac, bareme: form.bareme, ok: true, at: new Date().toISOString() };
-    if (await persist({ baremeVote: vote })) {
-      setMsg({ ok: true, t: 'Merci ! Ta confirmation aide les étudiants de ta fac.' });
-      setStats(st => st ? { ...st, votes: { ...st.votes, [form.bareme]: (st.votes?.[form.bareme] || 0) + 1 } } : st);
-    }
-  };
-  const myVote = initial.baremeVote && initial.baremeVote.fac === form.fac && initial.baremeVote.bareme === form.bareme;
-  const votes = stats?.votes?.[form.bareme] || 0;
-  const labelCls = 'block text-xs font-bold uppercase tracking-wider text-gray-400 mb-1.5';
-  return (
-    <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6">
-      <div className="flex flex-wrap items-baseline justify-between gap-2 mb-5">
-        <div>
-          <h3 className="font-jakarta text-base font-bold text-gray-900">Ma facult&eacute;</h3>
-          <p className="text-sm text-gray-500">Le site applique le bar&egrave;me, le format des &eacute;preuves et le programme de ta fac.</p>
-        </div>
-        {form.fac && form.fac !== 'autre' && <Link href={`/facs/${form.fac}`} className="text-xs font-bold text-indigo-600 hover:underline">Fiche de la fac →</Link>}
-      </div>
-      <div className="grid sm:grid-cols-3 gap-4">
-        <div><label className={labelCls}>Facult&eacute;</label>
-          <FancySelect value={form.fac} onChange={onFacChange} placeholder="Choisir ma faculté…" searchable icon={<path strokeLinecap="round" strokeLinejoin="round" d="M4.26 10.147a60.438 60.438 0 0 0-.491 6.347A48.62 48.62 0 0 1 12 20.904a48.62 48.62 0 0 1 8.232-4.41 60.46 60.46 0 0 0-.491-6.347m-15.482 0a50.636 50.636 0 0 0-2.658-.813A59.906 59.906 0 0 1 12 3.493a59.903 59.903 0 0 1 10.399 5.84c-.896.248-1.783.52-2.658.814m-15.482 0A50.717 50.717 0 0 1 12 13.489a50.702 50.702 0 0 1 7.74-3.342" />}
-            options={FACS.map(f => ({ value: f.id, label: f.name, sub: f.city || undefined, badge: mccFor(f.id)?.bareme ? 'barème connu' : undefined }))} /></div>
-        <div><label className={labelCls}>Voie</label>
-          <FancySelect value={form.voie} onChange={v => setForm(f => ({ ...f, voie: v }))} placeholder="PASS ou LAS ?" icon={<path strokeLinecap="round" strokeLinejoin="round" d="M3 7.5 7.5 3m0 0L12 7.5M7.5 3v13.5m13.5 0L16.5 21m0 0L12 16.5m4.5 4.5V7.5" />}
-            options={VOIES.map(v => ({ value: v.id, label: v.label, sub: v.desc }))} /></div>
-        <div><label className={labelCls}>Bar&egrave;me des QCM</label>
-          <FancySelect value={form.bareme} onChange={v => setForm(f => ({ ...f, bareme: v }))} icon={<path strokeLinecap="round" strokeLinejoin="round" d="M12 3v17.25m0 0c-1.472 0-2.882.265-4.185.75M12 20.25c1.472 0 2.882.265 4.185.75M18.75 4.5v3.75m0 0L21 5.25m-2.25 3L16.5 5.25m-9 3v-3.75m0 0L9.75 5.25M5.25 4.5 3 5.25" />} accent={mcc?.bareme === form.bareme}
-            options={BAREMES.map(b => ({ value: b.id, label: b.label, sub: b.desc, badge: mcc?.bareme === b.id ? 'Ta fac' : undefined }))} /></div>
-      </div>
-      <p className="mt-2 text-[11.5px] text-gray-500 leading-snug">
-        {mcc?.bareme
-          ? <>Pr&eacute;-rempli d&apos;apr&egrave;s {mcc.confidence === 'officiel' ? 'les MCC officielles' : 'une source étudiante'} {mcc.year} (<a href={mcc.source} target="_blank" rel="noreferrer" className="text-indigo-600 font-semibold hover:underline">source</a>){votes > 0 ? <>, confirm&eacute; par {votes} &eacute;tudiant{votes > 1 ? 's' : ''}</> : null}. V&eacute;rifie sur ton intranet, tu peux le changer.</>
-          : form.fac
-            ? <>Bar&egrave;me non publi&eacute; par cette facult&eacute; : choisis celui de ton intranet.{votes > 0 ? <> {votes} &eacute;tudiant{votes > 1 ? 's' : ''} de ta fac ont indiqu&eacute; celui-ci.</> : null}</>
-            : <>Choisis ta facult&eacute; pour pr&eacute;-remplir le bar&egrave;me.</>}
-      </p>
-      <div className="flex items-center gap-3 mt-5 flex-wrap">
-        <button onClick={save} disabled={saving} className="inline-flex items-center px-5 py-2.5 bg-indigo-600 text-white text-sm font-bold rounded-full hover:bg-indigo-700 transition-colors disabled:opacity-50">{saving ? 'Enregistrement…' : 'Enregistrer'}</button>
-        {form.fac && form.fac !== 'autre' && (myVote
-          ? <span className="text-xs font-semibold text-emerald-700">✓ Bar&egrave;me confirm&eacute; pour ta fac</span>
-          : <button onClick={confirm} disabled={saving} className="text-xs font-bold text-gray-600 hover:text-indigo-700 disabled:opacity-50">Confirmer ce bar&egrave;me pour ma fac</button>)}
-        {msg && <span className={`text-xs font-semibold ${msg.ok ? 'text-emerald-700' : 'text-red-600'}`}>{msg.t}</span>}
-      </div>
-    </div>
-  );
-}
-
-/* Page « Mon compte », calquée sur le dashboard CRFPA : identité, e-mail,
-   mot de passe, abonnement, suppression. La date du concours se modifie
-   depuis le parcours de l'accueil ; grade, XP et série vivent dans Progression. */
-function AccountSection({ user, tier, accessToken }) {
-  const { logOut } = useAuth();
-  const router = useRouter();
-
-  const isPaidTier = tier === 'essentiel' || tier === 'premium+';
-  const isOAuth = user?.app_metadata?.provider === 'google' ||
-    (user?.identities?.length > 0 && user.identities.every(id => id.provider !== 'email'));
-
-  const [emailForm, setEmailForm] = useState({ email: user?.email || '', loading: false, success: '', error: '' });
-  const [pwForm, setPwForm] = useState({ password: '', confirm: '', loading: false, success: '', error: '' });
-  const [portalLoading, setPortalLoading] = useState(false);
-  const [portalError, setPortalError] = useState(null);
-  const [deleteOpen, setDeleteOpen] = useState(false);
-  const [deleteConfirm, setDeleteConfirm] = useState('');
-  const [deleteLoading, setDeleteLoading] = useState(false);
-  const [deleteError, setDeleteError] = useState(null);
-
-  const handleEmailUpdate = async (e) => {
-    e.preventDefault();
-    if (!emailForm.email || emailForm.email === user?.email) return;
-    setEmailForm(f => ({ ...f, loading: true, success: '', error: '' }));
-    const { error } = await supabase.auth.updateUser({ email: emailForm.email });
-    setEmailForm(f => ({ ...f, loading: false, error: error?.message || '', success: error ? '' : 'Un lien de confirmation a été envoyé à ta nouvelle adresse.' }));
-  };
-
-  const handlePasswordUpdate = async (e) => {
-    e.preventDefault();
-    if (!pwForm.password || pwForm.password !== pwForm.confirm) { setPwForm(f => ({ ...f, error: 'Les mots de passe ne correspondent pas.', success: '' })); return; }
-    if (pwForm.password.length < 8) { setPwForm(f => ({ ...f, error: 'Le mot de passe doit contenir au moins 8 caractères.', success: '' })); return; }
-    setPwForm(f => ({ ...f, loading: true, success: '', error: '' }));
-    const { error } = await supabase.auth.updateUser({ password: pwForm.password });
-    setPwForm(f => ({ ...f, loading: false, error: error?.message || '', success: error ? '' : 'Mot de passe mis à jour.', password: error ? f.password : '', confirm: error ? f.confirm : '' }));
-  };
-
-  const handlePortal = async () => {
-    setPortalLoading(true); setPortalError(null);
-    try {
-      const res = await fetch('/api/stripe/portal', { method: 'POST', headers: { Authorization: `Bearer ${accessToken}` } });
-      const d = await res.json();
-      if (d.url) { window.location.href = d.url; return; }
-      setPortalError(d.error || 'Erreur lors de la redirection.');
-    } catch { setPortalError('Erreur de connexion. Réessaie.'); }
-    setPortalLoading(false);
-  };
-
-  /* Suppression réelle (API + Supabase) : on garde la confirmation par saisie,
-     contrairement au CRFPA où la suppression n'est pas encore branchée. */
-  const handleDeleteAccount = async () => {
-    if (deleteConfirm !== 'SUPPRIMER') return;
-    setDeleteLoading(true); setDeleteError(null);
-    try {
-      const res = await fetch('/api/delete-account', { method: 'POST', headers: { Authorization: `Bearer ${accessToken}` } });
-      const d = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(d.error || 'Échec de la suppression.');
-      await logOut();
-      router.push('/');
-    } catch (e) { setDeleteError(e.message || 'Erreur.'); setDeleteLoading(false); }
-  };
-
-  const inputCls = 'w-full px-4 py-2.5 bg-[#fafafe] border border-gray-200 rounded-xl text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none focus:border-indigo-300 focus:ring-[3px] focus:ring-indigo-100 transition';
-  const labelCls = 'block text-xs font-bold uppercase tracking-wider text-gray-400 mb-1.5';
-  const submitCls = 'inline-flex items-center gap-2 px-5 py-2.5 bg-indigo-600 text-white text-sm font-bold rounded-full shadow-md shadow-indigo-600/20 hover:bg-indigo-700 transition-colors disabled:opacity-40 disabled:cursor-not-allowed';
-  const Feedback = ({ error, success }) => (
-    <>
-      {error && <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-red-600 bg-red-50 border border-red-100 rounded-full px-3 py-1.5">{error}</p>}
-      {success && <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-100 rounded-full px-3 py-1.5">✓ {success}</p>}
-    </>
-  );
-
-  return (
-    <div className="space-y-5 pb-12">
-      {/* Titre */}
-      <div>
-        <h1 className="font-jakarta" style={{ fontSize: 28, fontWeight: 800, letterSpacing: -0.8, margin: 0, color: '#0f1020' }}>
-          Mon <span style={{ color: '#4f46e5' }}>compte</span>
-        </h1>
-        <div className="flex flex-wrap items-center gap-2 mt-2">
-          <span className="px-3 py-1 rounded-full text-xs font-bold bg-indigo-50 text-indigo-700">{user?.email}</span>
-          <span className="text-xs font-bold text-gray-500">{isPaidTier ? 'Plan Premium' : 'Plan gratuit'}</span>
-        </div>
-      </div>
-
-      {/* Identité */}
-      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6" style={{ borderTopWidth: 3, borderTopColor: '#4f46e5' }}>
-        <div className="flex items-center gap-4">
-          <div className="w-16 h-16 rounded-2xl flex items-center justify-center shrink-0 shadow-lg shadow-indigo-600/25" style={{ background: 'linear-gradient(135deg, #4f46e5, #7c3aed)' }}>
-            <span className="font-jakarta text-2xl font-black text-white">{(user?.displayName || user?.email || 'U')[0].toUpperCase()}</span>
-          </div>
-          <div className="min-w-0">
-            <p className="font-jakarta text-lg font-bold text-gray-900 truncate">{user?.displayName || user?.email}</p>
-            <p className="text-sm text-gray-500 truncate">{user?.email}</p>
-            <span className={`inline-flex mt-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${isPaidTier ? 'bg-violet-100 text-violet-700' : 'bg-gray-100 text-gray-600'}`}>
-              {isPaidTier ? '⭐ Premium' : 'Plan gratuit'}
-            </span>
-          </div>
-        </div>
-      </div>
-
-      <ProfileCard user={user} />
-
-      {/* Identifiants */}
-      <div className="grid lg:grid-cols-2 gap-5 items-start">
-        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6">
-          <h3 className="font-jakarta text-base font-bold text-gray-900 mb-4">Adresse e-mail</h3>
-          <form onSubmit={handleEmailUpdate} className="space-y-3">
-            <div>
-              <label className={labelCls}>Nouvelle adresse</label>
-              <input type="email" value={emailForm.email} onChange={e => setEmailForm(f => ({ ...f, email: e.target.value }))} className={inputCls} placeholder="nouvelle@adresse.com" required />
-            </div>
-            <Feedback error={emailForm.error} success={emailForm.success} />
-            <button type="submit" disabled={emailForm.loading || emailForm.email === user?.email} className={submitCls}>
-              {emailForm.loading ? 'Mise à jour…' : "Mettre à jour l'e-mail"}
-            </button>
-          </form>
-        </div>
-
-        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6">
-          <h3 className="font-jakarta text-base font-bold text-gray-900 mb-4">Mot de passe</h3>
-          {isOAuth ? (
-            <p className="text-sm text-gray-500 leading-relaxed">Tu te connectes avec Google : ton mot de passe se gère depuis ton compte Google.</p>
-          ) : (
-            <form onSubmit={handlePasswordUpdate} className="space-y-3">
-              <div>
-                <label className={labelCls}>Nouveau mot de passe</label>
-                <input type="password" value={pwForm.password} onChange={e => setPwForm(f => ({ ...f, password: e.target.value }))} className={inputCls} placeholder="8 caractères minimum" required />
-              </div>
-              <div>
-                <label className={labelCls}>Confirmer le mot de passe</label>
-                <input type="password" value={pwForm.confirm} onChange={e => setPwForm(f => ({ ...f, confirm: e.target.value }))} className={inputCls} placeholder="Répète le mot de passe" required />
-              </div>
-              <Feedback error={pwForm.error} success={pwForm.success} />
-              <button type="submit" disabled={pwForm.loading} className={submitCls}>
-                {pwForm.loading ? 'Mise à jour…' : 'Changer le mot de passe'}
-              </button>
-            </form>
-          )}
-        </div>
-      </div>
-
-      {/* Abonnement */}
-      {isPaidTier ? (
-        <div className="rounded-2xl border border-amber-200/70 shadow-sm p-6" style={{ background: 'linear-gradient(150deg, #fffbeb, #fff)' }}>
-          <div className="flex flex-wrap items-center gap-4">
-            <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-amber-400 to-amber-500 text-white flex items-center justify-center shrink-0 shadow-lg shadow-amber-500/25">
-              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.75"><path strokeLinecap="round" strokeLinejoin="round" d="M9.813 15.904 9 18.75l-.813-2.846a4.5 4.5 0 0 0-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 0 0 3.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 0 0 3.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 0 0-3.09 3.09Z" /></svg>
-            </div>
-            <div className="flex-1 min-w-[200px]">
-              <p className="font-jakarta text-base font-bold text-gray-900">Abonnement Premium actif</p>
-              <p className="text-sm text-gray-500">QCM illimités, examens blancs, cours complets, progression et objectifs.</p>
-            </div>
-            <div className="shrink-0 text-right">
-              <button type="button" onClick={handlePortal} disabled={portalLoading} className="text-xs font-semibold text-amber-700 hover:underline disabled:opacity-50">
-                {portalLoading ? 'Ouverture…' : 'Gérer mon abonnement →'}
-              </button>
-              {portalError && <p className="text-xs text-red-600 mt-1">{portalError}</p>}
-            </div>
-          </div>
-        </div>
-      ) : (
-        <div className="rounded-2xl p-6 text-white relative overflow-hidden" style={{ background: 'linear-gradient(135deg, #4f46e5, #7c3aed)' }}>
-          <div className="absolute pointer-events-none" style={{ right: -20, bottom: -30, opacity: 0.12 }} aria-hidden="true">
-            <svg width="140" height="140" fill="none" viewBox="0 0 24 24" stroke="#fff" strokeWidth="1.4"><path strokeLinecap="round" strokeLinejoin="round" d="M9.813 15.904 9 18.75l-.813-2.846a4.5 4.5 0 0 0-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 0 0 3.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 0 0 3.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 0 0-3.09 3.09Z" /></svg>
-          </div>
-          <div className="relative flex flex-wrap items-center gap-4">
-            <div className="flex-1 min-w-[220px]">
-              <p className="font-jakarta text-base font-bold">Tu es en plan gratuit</p>
-              <p className="text-sm text-indigo-100 mt-0.5">Débloque les QCM illimités, les examens blancs, les cours complets et le suivi de progression.</p>
-            </div>
-            <Link href="/tarifs" className="shrink-0 px-5 py-2.5 bg-white text-indigo-700 text-sm font-bold rounded-full hover:bg-indigo-50 transition-colors shadow-lg">
-              Passer au Premium
-            </Link>
-          </div>
-        </div>
-      )}
-
-      {/* Suppression */}
-      <div className="pt-1">
-        <button type="button" onClick={() => { setDeleteConfirm(''); setDeleteError(null); setDeleteOpen(true); }} className="inline-flex items-center gap-2 px-4 py-2 bg-white border border-red-200 text-red-600 text-sm font-semibold rounded-full hover:bg-red-600 hover:text-white hover:border-red-600 transition-colors">
-          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="m14.74 9-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 0 1-2.244 2.077H8.084a2.25 2.25 0 0 1-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 0 0-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 0 1 3.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 0 0-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 0 0-7.5 0" /></svg>
-          Supprimer mon compte
-        </button>
-      </div>
-
-      {deleteOpen && (
-        <div style={{ position: 'fixed', inset: 0, zIndex: 300, display: 'grid', placeItems: 'center', background: 'rgba(15,16,32,0.45)', backdropFilter: 'blur(3px)' }} onClick={() => !deleteLoading && setDeleteOpen(false)}>
-          <div onClick={e => e.stopPropagation()} className="bg-white rounded-2xl shadow-2xl p-6 w-[min(420px,90vw)] text-center">
-            <div className="w-12 h-12 bg-red-100 text-red-600 rounded-2xl flex items-center justify-center mx-auto mb-4">
-              <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.75"><path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126ZM12 15.75h.007v.008H12v-.008Z" /></svg>
-            </div>
-            <h3 className="font-jakarta text-lg font-bold text-gray-900 mb-2">Supprimer ton compte ?</h3>
-            <p className="text-sm text-gray-500 mb-4 leading-relaxed">
-              Cette action est <strong className="text-red-600">définitive</strong> : ton historique, tes objectifs et ta progression seront effacés. Tape{' '}
-              <strong className="text-gray-900">SUPPRIMER</strong> pour confirmer.
-            </p>
-            <input type="text" value={deleteConfirm} onChange={e => setDeleteConfirm(e.target.value)} placeholder="SUPPRIMER" className={`${inputCls} text-center mb-3`} autoFocus />
-            {deleteError && <p className="text-xs text-red-600 mb-3">{deleteError}</p>}
-            <div className="flex gap-3">
-              <button onClick={() => setDeleteOpen(false)} disabled={deleteLoading} className="flex-1 py-2.5 bg-white border border-gray-200 text-gray-700 text-sm font-semibold rounded-full hover:border-gray-300 transition-colors disabled:opacity-50">Annuler</button>
-              <button onClick={handleDeleteAccount} disabled={deleteLoading || deleteConfirm !== 'SUPPRIMER'} className="flex-1 py-2.5 bg-red-600 text-white text-sm font-semibold rounded-full hover:bg-red-700 transition-colors disabled:opacity-40">
-                {deleteLoading ? 'Suppression…' : 'Oui, supprimer'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

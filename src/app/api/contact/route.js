@@ -45,7 +45,7 @@ export async function POST(request) {
     // Rate limiting
     const ip = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
     if (isRateLimited(ip)) {
-      return Response.json({ error: 'Trop de messages envoyés. Veuillez réessayer dans quelques minutes.' }, { status: 429 });
+      return Response.json({ error: 'Trop de messages envoyés. Réessaie dans quelques minutes.' }, { status: 429 });
     }
 
     // Origin check (basic CSRF protection)
@@ -124,6 +124,6 @@ export async function POST(request) {
     return Response.json({ success: true });
   } catch (error) {
     console.error('Erreur envoi email:', error.message, error.code);
-    return Response.json({ error: "Une erreur est survenue. Veuillez réessayer." }, { status: 500 });
+    return Response.json({ error: "Une erreur est survenue. Réessaie dans un instant." }, { status: 500 });
   }
 }

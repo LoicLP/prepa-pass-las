@@ -3,14 +3,14 @@ export const PROGRAMME_DATA = [
     id: 'anatomie', name: 'Anatomie', coeff: 5, hours: 80,
     icon: '<svg class="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M21 8.25c0-2.485-2.099-4.5-4.688-4.5-1.935 0-3.597 1.126-4.312 2.733-.715-1.607-2.377-2.733-4.313-2.733C5.1 3.75 3 5.765 3 8.25c0 7.22 9 12 9 12s9-4.78 9-12Z" /></svg>',
     color: 'indigo',
-    description: "L'anatomie \u00e9tudie la structure du corps humain. En PASS/LAS, vous aborderez l'anatomie des grands appareils : locomoteur, cardiovasculaire, respiratoire, digestif, urog\u00e9nital et nerveux.",
+    description: "L'anatomie \u00e9tudie la structure du corps humain. En PASS/LAS, tu abordes l'anatomie des grands appareils : locomoteur, cardiovasculaire, respiratoire, digestif, urog\u00e9nital et nerveux.",
     topics: ['Ost\u00e9ologie et arthrologie', 'Myologie', 'Angiologie (art\u00e8res, veines, lymphatiques)', 'Neuroanatomie', 'Anatomie des organes (splanchnologie)', 'Anatomie de la t\u00eate et du cou'],
   },
   {
     id: 'chimie', name: 'Chimie / Biochimie', coeff: 5, hours: 90,
     icon: '<svg class="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M9.75 3.104v5.714a2.25 2.25 0 0 1-.659 1.591L5 14.5M9.75 3.104c-.251.023-.501.05-.75.082m.75-.082a24.301 24.301 0 0 1 4.5 0m0 0v5.714c0 .597.237 1.17.659 1.591L19.8 15.3M14.25 3.104c.251.023.501.05.75.082M19.8 15.3l-1.57.393A9.065 9.065 0 0 1 12 15a9.065 9.065 0 0 0-6.23.693L5 14.5m14.8.8 1.402 1.402c1.232 1.232.65 3.318-1.067 3.611A48.309 48.309 0 0 1 12 21c-2.773 0-5.491-.235-8.135-.687-1.718-.293-2.3-2.379-1.067-3.61L5 14.5" /></svg>',
     color: 'emerald',
-    description: "La chimie et la biochimie forment un pilier fondamental. Vous \u00e9tudierez la structure atomique, les r\u00e9actions chimiques, la chimie organique et le m\u00e9tabolisme cellulaire.",
+    description: "La chimie et la biochimie forment un pilier fondamental. Tu \u00e9tudies la structure atomique, les r\u00e9actions chimiques, la chimie organique et le m\u00e9tabolisme cellulaire.",
     topics: ['Atomistique et liaisons chimiques', 'Thermodynamique chimique', 'Chimie organique fonctionnelle', 'Biochimie structurale (glucides, lipides, prot\u00e9ines)', 'Enzymologie', 'M\u00e9tabolisme (glycolyse, cycle de Krebs, \u03b2-oxydation)'],
   },
   {

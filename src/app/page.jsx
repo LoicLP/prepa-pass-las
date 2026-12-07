@@ -1,10 +1,18 @@
 import Link from 'next/link';
-import { PROGRAMME_DATA } from '@/data/programme';
-import { FICHES_DATA } from '@/data/fiches';
 import QuestionDuJour from '@/components/home/QuestionDuJour';
-import FaqSection from '@/components/home/FaqSection';
+import CoursSteps from '@/components/home/CoursSteps';
 import RevealObserver from '@/components/home/RevealObserver';
-import ConcoursBanner from '@/components/ConcoursBanner';
+import ScrollFx from '@/components/home/ScrollFx';
+import Words from '@/components/home/Words';
+import { SUBJECT_LIST, SubjectLogo } from '@/app/dashboard/subjectStyle';
+import { FICHES_DATA } from '@/data/fiches';
+
+/* Fiches mises en avant dans la tuile « fiches » de l'accueil (vrais titres de fiches). */
+const FICHE_SAMPLES = [
+  { s: 'biocell', t: 'Cycle cellulaire et mitose' },
+  { s: 'biostats', t: 'Sensibilité, spécificité, VPP, VPN' },
+  { s: 'anatomie', t: 'Membre inférieur détaillé' },
+];
 import HeroNueeCanvas from '@/components/home/HeroNueeTile';
 import { NUEE_THEMES } from '@/components/home/nueeThemes';
 
@@ -16,7 +24,7 @@ export const metadata = {
     absolute: 'Prépa PASS/LAS - Réussissez votre première année de médecine',
   },
   description:
-    'La plateforme de révision qui s’adapte à ta faculté : examens blancs au barème et au format de tes MCC, QCM illimités corrigés, révisions espacées, 150 fiches et un coach de progression.',
+    'Révise PASS/LAS sur tes propres cours : importe-les et entraîne-toi en QCM et fiches mémo. Plus des fiches sur les 9 UE, 50 QCM gratuits par jour et des examens blancs chronométrés.',
   alternates: { canonical: '/' },
 };
 
@@ -29,21 +37,6 @@ function NueeTile() {
   return (
     <div data-nuee-tuile="true" className="w-[66%] aspect-square flex items-center justify-center opacity-0" style={{ borderRadius: '27.3%', background: `linear-gradient(145deg, ${t.fond[0]}, ${t.fond[1]})`, boxShadow: '0 28px 70px rgba(0,0,0,0.16)' }}>
       <svg className="w-1/2 h-1/2" viewBox="0 0 24 24" fill="none" stroke={t.encre} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d={t.formes[0]} /></svg>
-    </div>
-  );
-}
-
-function GridBackground({ opacity = 0.05, light = false }) {
-  const rgb = light ? '255,255,255' : '30,27,75';
-  return (
-    <div className="absolute inset-0 pointer-events-none [mask-image:radial-gradient(ellipse_at_center,black,transparent_75%)]" aria-hidden="true">
-      <div
-        className="w-full h-full"
-        style={{
-          backgroundImage: `linear-gradient(to right, rgba(${rgb},${opacity}) 1px, transparent 1px), linear-gradient(to bottom, rgba(${rgb},${opacity}) 1px, transparent 1px)`,
-          backgroundSize: '44px 44px',
-        }}
-      />
     </div>
   );
 }
@@ -64,470 +57,310 @@ function ArrowIcon({ className = 'w-4 h-4' }) {
   );
 }
 
-// Couleurs par UE (frise et cartes du programme)
-const UE_TONES = {
-  indigo: { bg: 'bg-indigo-500', soft: 'bg-indigo-50 text-indigo-700 border-indigo-100', dot: 'bg-indigo-500' },
-  emerald: { bg: 'bg-emerald-500', soft: 'bg-emerald-50 text-emerald-700 border-emerald-100', dot: 'bg-emerald-500' },
-  violet: { bg: 'bg-violet-500', soft: 'bg-violet-50 text-violet-700 border-violet-100', dot: 'bg-violet-500' },
-  cyan: { bg: 'bg-cyan-500', soft: 'bg-cyan-50 text-cyan-700 border-cyan-100', dot: 'bg-cyan-500' },
-  amber: { bg: 'bg-amber-500', soft: 'bg-amber-50 text-amber-700 border-amber-100', dot: 'bg-amber-500' },
-  rose: { bg: 'bg-rose-500', soft: 'bg-rose-50 text-rose-700 border-rose-100', dot: 'bg-rose-500' },
-  sky: { bg: 'bg-sky-500', soft: 'bg-sky-50 text-sky-700 border-sky-100', dot: 'bg-sky-500' },
-  teal: { bg: 'bg-teal-500', soft: 'bg-teal-50 text-teal-700 border-teal-100', dot: 'bg-teal-500' },
-  fuchsia: { bg: 'bg-fuchsia-500', soft: 'bg-fuchsia-50 text-fuchsia-700 border-fuchsia-100', dot: 'bg-fuchsia-500' },
-};
-const NEW_UES = new Set(['physiologie', 'medicament', 'histo']);
-const UE_CODES = { chimie: 'UE1', biocell: 'UE2', biophysique: 'UE3', biostats: 'UE4', anatomie: 'UE5', ssh: 'UE6', physiologie: 'UE7', medicament: 'UE8', histo: 'UE9' };
-
 export default function Home() {
-  const totalCoeff = PROGRAMME_DATA.reduce((a, u) => a + (u.coeff || 0), 0);
-  const totalHours = PROGRAMME_DATA.reduce((a, u) => a + (u.hours || 0), 0);
-  const byCode = [...PROGRAMME_DATA].sort((a, b) => (UE_CODES[a.id] || '').localeCompare(UE_CODES[b.id] || ''));
-
   return (
     <div className="bg-white">
       <RevealObserver />
+      <ScrollFx />
 
       {/* Bandeau offre de rentrée — rendu serveur, s'éteint seul à l'échéance */}
 
       {/* ================================================================
           HERO — centré, grille de fond, typographie serrée
       ================================================================ */}
-      <section id="accueil" className="relative z-[1] pt-28 pb-16 md:pt-[150px] md:pb-24 overflow-hidden bg-gradient-to-b from-[#eef2ff] via-white to-[#f5f3ff]">
-        <GridBackground opacity={0.06} />
-        <div className="absolute top-10 right-[-8%] w-[400px] h-[400px] bg-violet-300/[0.14] rounded-full blur-3xl pointer-events-none" aria-hidden="true" />
-        <div className="absolute top-32 left-[-6%] w-[350px] h-[350px] bg-indigo-300/[0.14] rounded-full blur-3xl pointer-events-none" aria-hidden="true" />
+      <section id="accueil" className="relative z-[1] pt-28 pb-10 md:pt-[150px] md:pb-14 overflow-hidden bg-gradient-to-b from-[#eef2ff] via-white to-[#f5f3ff]">
+        <div className="px-fast absolute top-10 right-[-8%] w-[400px] h-[400px] bg-violet-300/[0.14] rounded-full blur-3xl pointer-events-none" aria-hidden="true" />
+        <div className="px-slow absolute top-32 left-[-6%] w-[350px] h-[350px] bg-indigo-300/[0.14] rounded-full blur-3xl pointer-events-none" aria-hidden="true" />
         {/* Nuée : calque plein-section */}
         <HeroNueeCanvas />
 
-        <div className="relative z-10 max-w-6xl mx-auto px-5 sm:px-6 grid place-items-center sm:grid-cols-[minmax(0,1.25fr)_minmax(0,0.75fr)] sm:gap-5 lg:gap-10">
+        <div className="px-content relative z-10 max-w-6xl mx-auto px-5 sm:px-6 grid place-items-center sm:grid-cols-[minmax(0,1.25fr)_minmax(0,0.75fr)] sm:gap-5 lg:gap-10">
           {/* Tuile (à droite sur desktop, au-dessus sur mobile) */}
           <div className="grid place-items-center w-full sm:order-2">
             <div aria-hidden="true" className="grid place-items-center w-[170px] h-[160px] sm:w-full sm:h-[200px] md:h-[235px] lg:h-[350px]">
               <NueeTile />
             </div>
-            <p className="mt-2 inline-flex items-center gap-2 max-w-full rounded-2xl lg:rounded-full bg-white/75 backdrop-blur-sm ring-1 ring-indigo-600/15 px-3.5 py-2 text-[13px] text-slate-700">
-              <svg className="w-4 h-4 text-indigo-600 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M4.26 10.147a60.438 60.438 0 0 0-.491 6.347A48.62 48.62 0 0 1 12 20.904a48.62 48.62 0 0 1 8.232-4.41 60.46 60.46 0 0 0-.491-6.347m-15.482 0a50.636 50.636 0 0 0-2.658-.813A59.906 59.906 0 0 1 12 3.493a59.903 59.903 0 0 1 10.399 5.84c-.896.248-1.783.52-2.658.814m-15.482 0A50.717 50.717 0 0 1 12 13.489a50.702 50.702 0 0 1 7.74-3.342" /></svg>
-              <span className="truncate">Adapté à <strong className="text-indigo-700">33 facultés</strong> · barème et format de ta fac</span>
+            <p className="m-0 mt-1 inline-flex items-center gap-2 text-[13px] font-semibold text-slate-500">
+              <span className="relative flex w-2 h-2"><span className="absolute inset-0 rounded-full animate-ping opacity-60" style={{ background: 'rgb(var(--nuee-rgb, 79,70,229))' }} /><span className="relative w-2 h-2 rounded-full" style={{ background: 'rgb(var(--nuee-rgb, 79,70,229))', transition: 'background .25s' }} /></span>
+              9 UE au programme ·{' '}<span data-nuee-nom="true" className="font-bold" style={{ color: 'rgb(var(--nuee-rgb, 79,70,229))', transition: 'color .25s' }}>{SUBJECT_LIST[0].name}</span>
             </p>
-          </div>
+            <Link href="/facs" className="group mt-4 inline-flex items-center gap-2 max-w-full rounded-full bg-white/80 backdrop-blur-sm px-3.5 py-2 text-[13px] text-slate-700 shadow-[0_6px_20px_-10px_rgba(79,70,229,.45)] ring-1 ring-indigo-600/15 hover:ring-indigo-600/30 transition">
+              <span className="w-6 h-6 shrink-0 rounded-full bg-indigo-600 text-white grid place-items-center">
+                <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.2" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" d="M4.26 10.147a60.438 60.438 0 0 0-.491 6.347A48.62 48.62 0 0 1 12 20.904a48.62 48.62 0 0 1 8.232-4.41 60.46 60.46 0 0 0-.491-6.347m-15.482 0a50.636 50.636 0 0 0-2.658-.813A59.906 59.906 0 0 1 12 3.493a59.903 59.903 0 0 1 10.399 5.84c-.896.248-1.783.52-2.658.814m-15.482 0A50.717 50.717 0 0 1 12 13.489a50.702 50.702 0 0 1 7.74-3.342" /></svg>
+              </span>
+              <span className="truncate">Les règles de <strong className="text-indigo-700">33 facultés</strong> décryptées</span>
+              <ArrowIcon className="w-3.5 h-3.5 shrink-0 text-indigo-600 group-hover:translate-x-0.5 transition-transform" />
+            </Link>          </div>
 
           {/* Texte */}
           <div data-nuee-texte="true" className="grid place-items-center sm:place-items-start text-center sm:text-left sm:order-1">
-            <h1 className="mt-4 sm:mt-0 text-[2.7rem] sm:text-[2.3rem] md:text-[2.75rem] lg:text-[3.7rem] xl:text-[4.4rem] font-extrabold tracking-[-0.035em] leading-[1.02] max-w-4xl text-slate-900">
+            <p className="m-0 mb-5 hidden sm:inline-flex items-center gap-2 h-8 pl-1.5 pr-3.5 rounded-full bg-white/80 backdrop-blur-sm ring-1 ring-slate-900/[0.06] text-[12.5px] font-bold text-slate-700 shadow-sm">
+              <span className="h-5 px-2 rounded-full bg-[#141414] text-white text-[10.5px] font-extrabold uppercase tracking-[0.06em] grid place-items-center">PASS · LAS</span>
+              Ta prépa en ligne, à ton rythme
+            </p>
+            <h1 className="mt-5 sm:mt-0 font-jakarta text-[2.7rem] sm:text-[2.3rem] md:text-[2.75rem] lg:text-[3.7rem] xl:text-[4.4rem] font-extrabold tracking-[-0.035em] leading-[1.02] max-w-4xl text-slate-900">
               Réussis <br className="hidden sm:block" />le concours <br />
               <span aria-label="PASS/LAS">
                 {'PASS/LAS'.split('').map((ch, i) => <span key={i} data-lettre="true" aria-hidden="true" style={{ color: '#4f46e5', transition: 'color 0.25s ease' }}>{ch}</span>)}
               </span>
             </h1>
             <p className="mt-6 text-[17px] md:text-lg text-slate-500 max-w-xl leading-relaxed">
-              Le QG de révision qui s&apos;adapte à ta fac : examens blancs <strong className="text-slate-800">au barème et au format de tes MCC</strong>, QCM illimités corrigés, <strong className="text-slate-800">révisions espacées</strong> de tes erreurs, et un coach qui récompense ta régularité.
+              Importe <strong className="text-slate-800">tes propres cours</strong>{' '}et entraîne-toi dessus : QCM au format du concours et <strong className="text-slate-800">fiches mémo</strong>{' '}tirés de ce que ton prof a dit. Plus tout le programme, les examens blancs et tes erreurs à revoir.
             </p>
             <div className="mt-8 flex flex-col sm:flex-row items-center gap-3">
               <Link href="/inscription" className="group inline-flex items-center justify-center gap-2 h-[52px] px-7 bg-[#141414] text-white font-semibold rounded-full hover:bg-black/80 transition-colors shadow-lg shadow-slate-900/15">
                 Commencer gratuitement
                 <ArrowIcon className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
               </Link>
-              <Link href="#methode" className="inline-flex items-center justify-center h-[52px] px-7 bg-white text-slate-900 font-semibold rounded-full border border-slate-200 hover:border-slate-300 transition-colors">
-                Découvrir la méthode
+              <Link href="#tes-cours" className="inline-flex items-center justify-center h-[52px] px-7 bg-white text-slate-900 font-semibold rounded-full border border-slate-200 hover:border-slate-300 transition-colors">
+                Voir comment ça marche
               </Link>
             </div>
-            <div className="mt-5 flex flex-wrap items-center justify-center sm:justify-start gap-x-5 gap-y-2 text-sm text-slate-500">
-              <div className="inline-flex items-center gap-1.5"><CheckIcon /> 7 jours de Premium offerts</div>
-              <div className="inline-flex items-center gap-1.5"><CheckIcon /> Sans carte bancaire</div>
-              <div className="inline-flex items-center gap-1.5"><CheckIcon /> 170 fiches en accès libre</div>
-            </div>
+            <ul className="m-0 mt-6 p-0 list-none flex flex-wrap items-center justify-center sm:justify-start gap-2">
+              {[['50 QCM gratuits par jour', '79,70,229'], ['Sans carte bancaire', '5,150,105'], ['Ton premier cours offert', '217,119,6']].map(([t, rgb]) => (
+                <li key={t} className="inline-flex items-center gap-1.5 h-8 px-3 rounded-full text-[13px] font-semibold" style={{ background: `rgba(${rgb},.09)`, color: `rgb(${rgb})` }}>
+                  <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="3" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" d="m4.5 12.75 6 6 9-13.5" /></svg>
+                  {t}
+                </li>
+              ))}
+            </ul>
           </div>
         </div>
 
-        <div className="relative z-10 mt-12 md:mt-16 flex justify-center">
+        <div className="relative z-10 mt-10 md:mt-12 flex justify-center">
           <svg className="w-6 h-6 text-slate-300 hero-cue" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="m19.5 8.25-7.5 7.5-7.5-7.5" /></svg>
         </div>
       </section>
 
       {/* ================================================================
-          PASS OU LAS — deux voies, une même destination
+          TES COURS — importer ses propres cours, en tirer QCM et fiches mémo
       ================================================================ */}
-      <section id="parcours" className="py-20 md:py-28 bg-[#f8f9fc] border-t border-indigo-100/60 relative overflow-hidden">
-        <div className="absolute top-[-10%] right-[5%] w-[350px] h-[350px] bg-violet-200/[0.28] rounded-full blur-3xl pointer-events-none" aria-hidden="true" />
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 relative">
-          <div data-reveal className="max-w-2xl mx-auto text-center mb-14">
-            <h2 className="text-4xl md:text-5xl font-black tracking-tight text-slate-900 mb-5">PASS ou LAS&nbsp;?</h2>
-            <p className="text-slate-500 text-lg leading-relaxed">
-              Depuis la réforme, deux voies mènent aux études de santé. Elles n&apos;ont ni le même rythme ni le même filet de sécurité — mais le programme du tronc commun, lui, est le même. C&apos;est celui que tu révises ici.
+      <section id="tes-cours" className="py-20 md:py-28 bg-slate-50 border-t border-slate-100">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6">
+          <div data-reveal="words" className="max-w-2xl">
+            <p className="seq m-0 text-[12px] font-extrabold uppercase tracking-[0.08em] text-indigo-600">Mes cours</p>
+            <h2 className="mt-3 font-jakarta text-[34px] md:text-[48px] font-extrabold tracking-[-0.035em] leading-[1.05] text-slate-900">
+              <Words lines={['Tes cours à toi,', 'transformés en entraînement.']} />
+            </h2>
+            <p className="seq mt-5 text-[17px] md:text-lg text-slate-500 leading-relaxed" style={{ '--d': '420ms' }}>
+              Prends ton poly en photo ou dépose le PDF de ta fac. Tu t&apos;entraînes ensuite sur des QCM et des fiches mémo rédigés{' '}<strong className="text-slate-800">uniquement à partir de ton cours</strong>{' '}: ce que ton prof a dit, rien d&apos;autre.
             </p>
           </div>
 
-          <div className="grid md:grid-cols-2 gap-5 max-w-4xl mx-auto">
-            {[
-              {
-                name: 'PASS', full: "Parcours d'Accès Spécifique Santé", tag: 'Voie majoritaire', highlight: true,
-                rows: [
-                  ['Structure', 'Majeure santé + mineure disciplinaire'],
-                  ['Chances de candidater', 'Une seule — pas de redoublement'],
-                  ['Volume santé', 'Dense dès le premier semestre'],
-                  ['En cas d’échec', 'Réorientation en L1, LAS possible'],
-                ],
-              },
-              {
-                name: 'LAS', full: 'Licence avec Accès Santé', tag: 'Voie sécurisée', highlight: false,
-                rows: [
-                  ['Structure', 'Licence classique + option santé'],
-                  ['Chances de candidater', 'Deux, en L1, L2 ou L3'],
-                  ['Volume santé', 'Réduit, en mineure'],
-                  ['En cas d’échec', 'Poursuite de licence garantie'],
-                ],
-              },
-            ].map((v, i) => (
-              <div
-                data-reveal="scale" data-reveal-delay={i + 1} key={v.name}
-                className={`relative rounded-2xl p-7 border transition-all ${v.highlight ? 'bg-gradient-to-br from-[#eef2ff] to-white border-indigo-600/20 shadow-lg shadow-indigo-600/5' : 'bg-white border-slate-200'}`}
-              >
-                <span className={`absolute -top-3 left-6 text-[10px] font-bold uppercase tracking-wider text-white px-2.5 py-1 rounded-full ${v.highlight ? 'bg-indigo-600' : 'bg-emerald-600'}`}>{v.tag}</span>
-                <h3 className="text-3xl font-black text-slate-900 mt-1">{v.name}</h3>
-                <p className={`text-xs font-bold uppercase tracking-wider mb-6 ${v.highlight ? 'text-indigo-600' : 'text-emerald-600'}`}>{v.full}</p>
-                <dl className="space-y-4">
-                  {v.rows.map(([k, val]) => (
-                    <div key={k}>
-                      <dt className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-0.5">{k}</dt>
-                      <dd className="text-sm font-semibold text-slate-800">{val}</dd>
-                    </div>
-                  ))}
-                </dl>
-              </div>
-            ))}
+          <CoursSteps steps={[
+            { n: '1', t: 'Importe ton cours', d: 'Photos ou PDF : il est remis au propre mot pour mot, avec ses schémas et un sommaire.', mock: <MockImport />, detail: COURS_DETAILS[0] },
+            { n: '2', t: 'Entraîne-toi en QCM', d: 'Au format du concours, corrigés avec le passage de ton cours qui donne la réponse.', mock: <MockCoursQcm />, detail: COURS_DETAILS[1] },
+            { n: '3', t: 'Révise tes fiches mémo', d: 'L’essentiel, les définitions, les chiffres clés et les pièges de chaque partie. Cache les réponses pour te tester.', mock: <MockFicheMemo />, detail: COURS_DETAILS[2] },
+          ]} />
+
+          <div data-reveal className="mt-10 flex flex-col sm:flex-row sm:items-center gap-4">
+            <Link href="/inscription" className="group inline-flex items-center justify-center gap-2 h-[52px] px-7 bg-[#141414] text-white font-semibold rounded-full hover:bg-black/80 transition-colors">
+              Importer mon premier cours
+              <ArrowIcon className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
+            </Link>
+            <p className="m-0 text-sm text-slate-500">Ton premier cours est offert.</p>
+          </div>
+        </div>
+      </section>
+
+      {/* ================================================================
+          TOUT LE PROGRAMME — l'essentiel de la plateforme, en quatre tuiles
+      ================================================================ */}
+      <section id="methode" className="relative py-20 md:py-28 bg-white overflow-hidden">
+        <div className="absolute inset-0 pointer-events-none" aria-hidden="true" style={{ background: 'radial-gradient(45% 55% at 92% 8%, rgba(14,116,144,.08), transparent 70%), radial-gradient(40% 50% at 4% 70%, rgba(228,87,112,.06), transparent 70%)' }} />
+        <div className="relative max-w-6xl mx-auto px-4 sm:px-6">
+          <div data-reveal="words" className="grid lg:grid-cols-[1fr_340px] gap-6 lg:gap-12 lg:items-end">
+            <div>
+              <p className="seq m-0 text-[12px] font-extrabold uppercase tracking-[0.08em] text-indigo-600">Et tout le programme</p>
+              <h2 className="mt-3 font-jakarta text-[34px] md:text-[48px] font-extrabold tracking-[-0.035em] leading-[1.05] text-slate-900">
+                <Words lines="Les 9 UE du tronc commun, prêtes à réviser." />
+              </h2>
+            </div>
+            <p className="seq m-0 text-[16px] text-slate-500 leading-relaxed" style={{ '--d': '380ms' }}>
+              Pas encore de cours à importer ? Tout le tronc commun est déjà là, en QCM et en fiches.{' '}
+              <Link href="/programme" className="font-bold text-slate-900 underline decoration-slate-300 underline-offset-4 hover:decoration-slate-900">Voir le programme</Link>
+            </p>
           </div>
 
-          <div data-reveal className="mt-10 flex flex-col items-center gap-3">
-            <p className="text-xs font-bold uppercase tracking-widest text-slate-400">Les deux mènent aux mêmes portes</p>
-            <p className="text-lg md:text-xl font-bold text-slate-900 text-center">Médecine · Pharmacie · Maïeutique · Odontologie · Kinésithérapie</p>
+          {/* Bento */}
+          <div className="mt-10 grid lg:grid-cols-3 gap-4">
+            {/* QCM */}
+            <Link href="/qcm" data-reveal="scale" data-reveal-delay="1" className="group lg:col-span-2 rounded-[28px] p-6 md:p-8 grid md:grid-cols-[1fr_1.05fr] gap-6 md:gap-8 items-center transition-transform hover:-translate-y-0.5"
+              style={{ background: 'linear-gradient(135deg, rgba(79,70,229,.16), rgba(124,58,237,.07) 60%, rgba(79,70,229,.03))', boxShadow: 'inset 0 0 0 1px rgba(79,70,229,.18)' }}>
+              <div className="flex flex-col h-full">
+                <span className="pop w-12 h-12 rounded-[14px] bg-indigo-600 text-white grid place-items-center shadow-[0_8px_20px_rgba(79,70,229,.35)]" style={{ '--d': '350ms' }}>
+                  <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.2" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" d="m4.5 12.75 6 6 9-13.5" /></svg>
+                </span>
+                <h3 className="mt-5 font-jakarta text-[26px] md:text-[30px] font-extrabold tracking-[-0.03em] leading-tight text-slate-900"><span data-count="50" className="tabular-nums">50</span> QCM par jour, gratuits</h3>
+                <p className="mt-2 text-[15px] text-slate-600 leading-relaxed flex-1">Corrigés en détail, par matière, par fiche ou sur un thème. Illimités avec Premium.</p>
+                <span className="mt-5 inline-flex items-center gap-1.5 text-[14px] font-bold text-indigo-700">Lancer un QCM <ArrowIcon className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" /></span>
+              </div>
+              <div className="rounded-[20px] bg-white p-4 shadow-[0_18px_40px_-18px_rgba(79,70,229,.45)]" aria-hidden="true">
+                <p className="seq m-0 text-[11px] font-extrabold uppercase tracking-[0.08em] text-indigo-600" style={{ '--d': '300ms' }}>Anatomie · Question 7</p>
+                <p className="seq m-0 mt-1.5 text-[14px] font-bold text-slate-900 leading-snug" style={{ '--d': '360ms' }}>Avec quel os la tête du fémur s&rsquo;articule-t-elle ?</p>
+                <div className="mt-3 flex flex-col gap-1.5">
+                  {[['A', 'Le sacrum', 0], ['B', 'L’os coxal', 1], ['C', 'Le tibia', 0], ['D', 'La patella', 0]].map(([l, t, ok], j) => (
+                    <div key={l} className="seq flex items-center gap-2.5 rounded-[12px] px-2.5 py-2 text-[13px]" style={{ '--d': `${440 + j * 70}ms`, background: ok ? 'rgba(5,150,105,.10)' : 'rgb(248,250,252)', color: ok ? 'rgb(4,120,87)' : 'rgb(71,85,105)', fontWeight: ok ? 700 : 500 }}>
+                      <span className="w-5 h-5 rounded-full grid place-items-center text-[11px] font-extrabold" style={{ background: ok ? 'rgb(5,150,105)' : '#fff', color: ok ? '#fff' : 'rgb(100,116,139)', boxShadow: ok ? 'none' : 'inset 0 0 0 1px rgba(15,23,42,.1)' }}>{ok ? '✓' : l}</span>
+                      {t}
+                    </div>
+                  ))}
+                </div>
+                <p className="seq m-0 mt-3 text-[12px] text-slate-500 leading-snug" style={{ '--d': '760ms' }}><strong className="text-slate-700">Correction :</strong> la tête fémorale s&rsquo;emboîte dans l&rsquo;acétabulum de l&rsquo;os coxal.</p>
+              </div>
+            </Link>
+
+            {/* Examens blancs */}
+            <Link href="/examen" data-reveal="scale" data-reveal-delay="2" className="group rounded-[28px] p-6 md:p-7 flex flex-col transition-transform hover:-translate-y-0.5"
+              style={{ background: 'linear-gradient(160deg, rgba(228,87,112,.15), rgba(228,87,112,.04))', boxShadow: 'inset 0 0 0 1px rgba(228,87,112,.2)' }}>
+              <div className="flex items-start justify-between gap-3">
+                <span className="pop w-12 h-12 rounded-[14px] bg-[#e45770] text-white grid place-items-center shadow-[0_8px_20px_rgba(228,87,112,.35)]" style={{ '--d': '420ms' }}>
+                  <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.2" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" /></svg>
+                </span>
+                <span className="inline-flex items-center h-7 px-3 rounded-full bg-white text-[12px] font-bold text-[#c23a55]">Premium</span>
+              </div>
+              <div className="my-6 flex items-center gap-4" aria-hidden="true">
+                <svg viewBox="0 0 80 80" className="w-[84px] h-[84px] -rotate-90 shrink-0">
+                  <circle cx="40" cy="40" r="32" fill="none" stroke="rgba(228,87,112,.15)" strokeWidth="8" />
+                  <circle cx="40" cy="40" r="32" fill="none" stroke="#e45770" strokeWidth="8" strokeLinecap="round" strokeDasharray="201" strokeDashoffset="62" />
+                </svg>
+                <div>
+                  <p className="m-0 font-jakarta text-[26px] font-extrabold tracking-[-0.03em] text-slate-900 tabular-nums">41:20</p>
+                  <p className="m-0 text-[12.5px] text-slate-500">restantes · question 13/40</p>
+                </div>
+              </div>
+              <h3 className="font-jakarta text-[22px] font-extrabold tracking-[-0.02em] text-slate-900">Examens blancs</h3>
+              <p className="mt-1.5 text-[14.5px] text-slate-600 leading-relaxed flex-1">Chronométrés : 40 QCM mélangés en 1 h, ou une UE de 20 à 50 QCM.</p>
+              <span className="mt-5 inline-flex items-center gap-1.5 text-[14px] font-bold text-[#c23a55]">Passer un examen <ArrowIcon className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" /></span>
+            </Link>
+
+            {/* À consolider */}
+            <Link href="/inscription" data-reveal="scale" data-reveal-delay="1" className="group rounded-[28px] p-6 md:p-7 flex flex-col transition-transform hover:-translate-y-0.5"
+              style={{ background: 'linear-gradient(160deg, rgba(217,119,6,.15), rgba(217,119,6,.04))', boxShadow: 'inset 0 0 0 1px rgba(217,119,6,.2)' }}>
+              <span className="pop w-12 h-12 rounded-[14px] bg-amber-600 text-white grid place-items-center shadow-[0_8px_20px_rgba(217,119,6,.35)]" style={{ '--d': '380ms' }}>
+                <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.2" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0 3.181 3.183a8.25 8.25 0 0 0 13.803-3.7M4.031 9.865a8.25 8.25 0 0 1 13.803-3.7l3.181 3.182m0-4.991v4.99" /></svg>
+              </span>
+              <div className="my-6 flex flex-col gap-2.5" aria-hidden="true">
+                {[['Biophysique', '217,119,6', '30%'], ['Biostatistiques', '8,145,178', '62%'], ['Anatomie', '79,70,229', '100%']].map(([n, rgb, w]) => (
+                  <div key={n} className="rounded-[12px] bg-white px-3 py-2.5">
+                    <div className="flex items-center justify-between text-[12.5px] font-bold text-slate-700"><span>{n}</span><span style={{ color: `rgb(${rgb})` }}>{w === '100%' ? 'Maîtrisé' : 'À revoir'}</span></div>
+                    <div className="mt-1.5 h-1.5 rounded-full bg-slate-100 overflow-hidden"><div className="anim-bar h-full rounded-full" style={{ width: w, background: `rgb(${rgb})` }} /></div>
+                  </div>
+                ))}
+              </div>
+              <h3 className="font-jakarta text-[22px] font-extrabold tracking-[-0.02em] text-slate-900">À consolider</h3>
+              <p className="mt-1.5 text-[14.5px] text-slate-600 leading-relaxed flex-1">Chaque erreur revient au bon moment, jusqu&rsquo;à ce que tu la maîtrises.</p>
+              <span className="mt-5 inline-flex items-center gap-1.5 text-[14px] font-bold text-amber-700">Créer mon compte <ArrowIcon className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" /></span>
+            </Link>
+
+            {/* Fiches */}
+            <Link href="/fiches" data-reveal="scale" data-reveal-delay="2" className="group lg:col-span-2 rounded-[28px] p-6 md:p-8 grid md:grid-cols-[1fr_1.05fr] gap-6 md:gap-8 items-center transition-transform hover:-translate-y-0.5"
+              style={{ background: 'linear-gradient(135deg, rgba(14,116,144,.16), rgba(5,150,105,.07) 60%, rgba(14,116,144,.03))', boxShadow: 'inset 0 0 0 1px rgba(14,116,144,.2)' }}>
+              <div className="flex flex-col h-full">
+                <span className="pop w-12 h-12 rounded-[14px] bg-cyan-700 text-white grid place-items-center shadow-[0_8px_20px_rgba(14,116,144,.35)]" style={{ '--d': '420ms' }}>
+                  <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.2" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" d="M12 6.042A8.967 8.967 0 0 0 6 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 0 1 6 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 0 1 6-2.292c1.052 0 2.062.18 3 .512v14.25A8.987 8.987 0 0 0 18 18a8.967 8.967 0 0 0-6 2.292m0-14.25v14.25" /></svg>
+                </span>
+                <h3 className="mt-5 font-jakarta text-[26px] md:text-[30px] font-extrabold tracking-[-0.03em] leading-tight text-slate-900"><span data-count={FICHES_DATA.length} className="tabular-nums">{FICHES_DATA.length}</span> fiches en accès libre</h3>
+                <p className="mt-2 text-[15px] text-slate-600 leading-relaxed flex-1">Synthétiques et illustrées, sur les 9 UE. Les cours complets sont inclus dans Premium.</p>
+                <span className="mt-5 inline-flex items-center gap-1.5 text-[14px] font-bold text-cyan-800">Parcourir les fiches <ArrowIcon className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" /></span>
+              </div>
+              <div className="relative h-[262px]" aria-hidden="true">
+                {FICHE_SAMPLES.map((f, j) => {
+                  const s = SUBJECT_LIST.find((x) => x.id === f.s);
+                  return (
+                    <div key={f.s} className="seq absolute w-[74%] rounded-[18px] bg-white p-4 shadow-[0_14px_34px_-16px_rgba(15,23,42,.35)]"
+                      style={{ left: `${j * 13}%`, top: `${j * 72}px`, transform: `rotate(${(j - 1) * 2}deg)`, zIndex: j, '--d': `${380 + j * 110}ms` }}>
+                      <div className="flex items-center gap-2">
+                        <span className="w-7 h-7 rounded-[9px] grid place-items-center" style={{ background: `rgba(${s.rgb},.12)`, color: `rgb(${s.rgb})` }}><SubjectLogo id={s.id} size={14} /></span>
+                        <span className="text-[11px] font-extrabold uppercase tracking-[0.06em]" style={{ color: `rgb(${s.rgb})` }}>{s.name}</span>
+                      </div>
+                      <p className="m-0 mt-2.5 text-[14px] font-bold text-slate-900 leading-snug truncate">{f.t}</p>
+                      <div className="mt-3 flex flex-col gap-1.5">
+                        <span className="h-1.5 rounded-full bg-slate-100 w-full" /><span className="h-1.5 rounded-full bg-slate-100 w-[82%]" /><span className="h-1.5 rounded-full w-[55%]" style={{ background: `rgba(${s.rgb},.25)` }} />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </Link>
           </div>
+
         </div>
       </section>
 
       {/* ================================================================
           QUESTION DU JOUR — outil gratuit, sans inscription
       ================================================================ */}
-      {/* ============================================================
-          TA FAC — la plateforme s'adapte à chaque université
-          ============================================================ */}
-      <section id="facs" className="py-20 md:py-28 relative overflow-hidden bg-[#12103a] text-white">
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_left,rgba(99,102,241,0.45),transparent_55%),radial-gradient(ellipse_at_bottom_right,rgba(139,92,246,0.35),transparent_55%)]" aria-hidden="true" />
-        <GridBackground opacity={0.08} light />
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 relative">
-          <div data-reveal className="max-w-3xl mx-auto text-center mb-14">
-            <span className="inline-flex items-center gap-2 rounded-full bg-white/10 border border-white/15 px-3.5 py-1.5 text-xs font-bold text-indigo-200 uppercase tracking-wider mb-6">33 facultés · MCC 2025-2026</span>
-            <h2 className="text-4xl md:text-6xl font-black tracking-tight leading-[1.05] mb-5">
-              Ta fac a ses règles.<br /><span className="text-indigo-300">On les applique.</span>
-            </h2>
-            <p className="text-indigo-100/80 text-lg md:text-xl leading-relaxed max-w-2xl mx-auto">
-              Barème, durées, coefficients, dates : le concours change d&apos;une université à l&apos;autre. Renseigne ta faculté, et tu révises dans ses conditions.
-            </p>
-          </div>
-
-          <div className="grid lg:grid-cols-[1fr_0.95fr] gap-10 lg:gap-14 items-center mb-14">
-            <div className="grid sm:grid-cols-2 gap-3.5">
+      <section id="question-du-jour" className="relative py-20 md:py-28 bg-slate-50 border-t border-slate-100 overflow-hidden">
+        <div className="absolute inset-0 pointer-events-none" aria-hidden="true" style={{ background: 'radial-gradient(45% 60% at 80% 50%, rgba(79,70,229,.08), transparent 70%), radial-gradient(35% 50% at 10% 20%, rgba(5,150,105,.08), transparent 70%)' }} />
+        <div className="relative max-w-6xl mx-auto px-4 sm:px-6 grid md:grid-cols-[0.9fr_1.1fr] gap-12 md:gap-16 items-center">
+          <div data-reveal="words">
+            <p className="seq m-0 text-[12px] font-extrabold uppercase tracking-[0.08em] text-emerald-600">Gratuit · sans inscription</p>
+            <h2 className="mt-3 font-jakarta text-[30px] md:text-[40px] font-extrabold tracking-[-0.035em] leading-[1.08] text-slate-900"><Words lines="Une question de concours chaque jour." /></h2>
+            <p className="seq mt-4 text-[17px] text-slate-500 leading-relaxed" style={{ '--d': '380ms' }}>Trente secondes pour savoir où tu en es. Nouvelle question à minuit, correction immédiate.</p>
+            <ul className="m-0 mt-7 p-0 list-none flex flex-col gap-3">
               {[
-                { t: 'Barème', d: 'Ta note sur 20, calculée comme dans ta fac.', c: 'from-indigo-400 to-indigo-600' },
-                { t: 'Format', d: 'La durée et le nombre de QCM de chaque UE, pré-remplis.', c: 'from-violet-400 to-violet-600' },
-                { t: 'Coefficients', d: 'Tes priorités pondérées, la note-seuil sous les yeux.', c: 'from-emerald-400 to-emerald-600' },
-                { t: 'Stratégie', d: 'Cocher ou s’abstenir ? Ça dépend du barème. On te le dit.', c: 'from-amber-300 to-amber-500' },
-              ].map((c, i) => (
-                <div key={c.t} data-reveal="scale" data-reveal-delay={i + 1} className="relative rounded-2xl bg-white/[0.06] border border-white/10 p-5 backdrop-blur-sm overflow-hidden">
-                  <span className={`absolute left-5 top-0 h-1 w-10 rounded-b-full bg-gradient-to-r ${c.c}`} aria-hidden="true" />
-                  <h3 className="text-xl font-black tracking-tight mt-2 mb-1">{c.t}</h3>
-                  <p className="text-sm text-indigo-100/75 leading-relaxed">{c.d}</p>
-                </div>
+                ['Une matière différente selon les jours', '79,70,229', 'M3.75 6A2.25 2.25 0 0 1 6 3.75h2.25A2.25 2.25 0 0 1 10.5 6v2.25a2.25 2.25 0 0 1-2.25 2.25H6a2.25 2.25 0 0 1-2.25-2.25V6ZM3.75 15.75A2.25 2.25 0 0 1 6 13.5h2.25a2.25 2.25 0 0 1 2.25 2.25V18a2.25 2.25 0 0 1-2.25 2.25H6A2.25 2.25 0 0 1 3.75 18v-2.25ZM13.5 6a2.25 2.25 0 0 1 2.25-2.25H18A2.25 2.25 0 0 1 20.25 6v2.25A2.25 2.25 0 0 1 18 10.5h-2.25a2.25 2.25 0 0 1-2.25-2.25V6ZM13.5 15.75a2.25 2.25 0 0 1 2.25-2.25H18a2.25 2.25 0 0 1 2.25 2.25V18A2.25 2.25 0 0 1 18 20.25h-2.25A2.25 2.25 0 0 1 13.5 18v-2.25Z'],
+                ['La correction expliquée, tout de suite', '5,150,105', 'M9 12.75 11.25 15 15 9.75M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z'],
+                ['Sans compte, sans rien installer', '217,119,6', 'M13.5 10.5V6.75a4.5 4.5 0 1 1 9 0v3.75M3.75 21.75h10.5a2.25 2.25 0 0 0 2.25-2.25v-6.75a2.25 2.25 0 0 0-2.25-2.25H3.75a2.25 2.25 0 0 0-2.25 2.25v6.75a2.25 2.25 0 0 0 2.25 2.25Z'],
+              ].map(([t, rgb, d], i) => (
+                <li key={t} className="seq flex items-center gap-3 text-[15px] font-semibold text-slate-700" style={{ '--d': `${480 + i * 90}ms` }}>
+                  <span className="pop w-9 h-9 shrink-0 rounded-[11px] grid place-items-center" style={{ background: `rgba(${rgb},.12)`, color: `rgb(${rgb})`, '--d': `${520 + i * 90}ms` }}>
+                    <svg className="w-[18px] h-[18px]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" d={d} /></svg>
+                  </span>
+                  {t}
+                </li>
               ))}
-            </div>
-            <div data-reveal="right" className="relative">
-              <div className="absolute -inset-6 bg-indigo-400/25 rounded-[2rem] blur-3xl pointer-events-none" aria-hidden="true" />
-              <div className="relative"><MockFac /></div>
-            </div>
+            </ul>
           </div>
-
-          <div data-reveal className="text-center">
-            <div className="flex flex-wrap justify-center gap-2 mb-8">
-              {[['paris-cite', 'Paris Cité'], ['sorbonne', 'Sorbonne'], ['lyon-est', 'Lyon'], ['marseille', 'Marseille'], ['lille', 'Lille'], ['toulouse', 'Toulouse'], ['montpellier', 'Montpellier'], ['bordeaux', 'Bordeaux'], ['nantes', 'Nantes'], ['strasbourg', 'Strasbourg'], ['nice', 'Nice'], ['rennes', 'Rennes']].map(([id, n]) => (
-                <Link key={id} href={`/facs/${id}`} className="rounded-full bg-white/[0.07] border border-white/15 px-3.5 py-1.5 text-sm font-semibold text-indigo-50 hover:bg-white hover:text-slate-900 transition-colors">{n}</Link>
-              ))}
-              <Link href="/facs" className="rounded-full border border-dashed border-white/25 px-3.5 py-1.5 text-sm font-semibold text-indigo-200 hover:bg-white/10 transition-colors">+ 21 autres</Link>
-            </div>
-            <Link href="/facs" className="group inline-flex items-center justify-center gap-2 px-7 py-4 bg-white text-slate-900 font-semibold rounded-full hover:bg-indigo-50 transition-colors shadow-lg shadow-indigo-900/40">
-              Voir le barème de ma fac
-              <ArrowIcon className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
-            </Link>
-          </div>
-        </div>
-      </section>
-
-      <section id="question-du-jour" className="py-16 md:py-20 bg-[#f8f9fc] relative overflow-hidden">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 relative">
-          <div data-reveal className="relative overflow-hidden rounded-3xl border border-indigo-200/80 bg-gradient-to-br from-white via-[#eef2ff]/60 to-white shadow-xl shadow-indigo-200/20">
-            <GridBackground opacity={0.04} />
-            <div className="absolute top-[-40%] right-[-10%] w-[380px] h-[380px] bg-violet-200/[0.35] rounded-full blur-3xl pointer-events-none" aria-hidden="true" />
-            <div className="relative grid md:grid-cols-2 gap-10 items-center p-8 md:p-12">
-              <div>
-                <span className="inline-flex items-center gap-1.5 bg-emerald-100 text-emerald-700 px-3 py-1.5 rounded-full text-xs font-black uppercase tracking-wider mb-5">
-                  <CheckIcon className="w-3.5 h-3.5 text-emerald-600" />
-                  100 % gratuit · sans inscription
-                </span>
-                <h2 className="text-3xl md:text-4xl font-black tracking-tight text-slate-900 mb-4">
-                  Une question de <span className="text-indigo-600">concours</span> chaque jour
-                </h2>
-                <p className="text-slate-500 text-lg leading-relaxed mb-7">
-                  Tirée du programme du tronc commun, corrigée et expliquée. Trente secondes pour savoir où tu en es — et une bonne excuse pour revenir demain.
-                </p>
-                <span className="text-sm text-slate-400 font-medium">Nouvelle question à minuit · correction immédiate</span>
-              </div>
-              <div data-reveal data-reveal-delay="1" className="relative">
-                <QuestionDuJour />
-              </div>
-            </div>
-          </div>
+          <div data-reveal="right" data-reveal-delay="2"><QuestionDuJour /></div>
         </div>
       </section>
 
       {/* ================================================================
-          LA MÉTHODE — 5 outils, en rangées numérotées avec mini-écrans
+          FAQ — courte, sans script
       ================================================================ */}
-      <section id="methode" className="py-20 md:py-28 bg-gradient-to-b from-[#eef2ff] via-[#f5f3ff] to-[#eef2ff] relative overflow-hidden border-t border-indigo-100/60">
-        <GridBackground opacity={0.04} />
-        <div className="absolute top-[5%] left-[-5%] w-[400px] h-[400px] bg-indigo-200/[0.25] rounded-full blur-3xl pointer-events-none" aria-hidden="true" />
-        <div className="absolute bottom-[10%] right-[-5%] w-[380px] h-[380px] bg-violet-200/[0.22] rounded-full blur-3xl pointer-events-none" aria-hidden="true" />
-
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 relative">
-          <div data-reveal className="max-w-2xl mx-auto text-center mb-16">
-            <h2 className="text-4xl md:text-5xl font-black tracking-tight text-slate-900 mb-5">
-              Une boucle simple<br />pour progresser chaque jour
-            </h2>
-            <p className="text-slate-500 text-lg leading-relaxed">
-              Tu t&apos;entraînes, tes erreurs sont capturées, tu les consolides, tu valides en conditions concours — et tu vois ta courbe monter.
-            </p>
-          </div>
-
-          <div className="space-y-8">
-            <FeatureRow num="1" label="S'entraîner · toutes les UE" title="QCM illimités, corrigés" subtitle="Par matière, par fiche ou sur un thème libre : autant de questions que tu veux, dans le format du concours."
-              bullets={['Réponses multiples et pièges, comme le jour J', 'Correction détaillée à chaque question, pas seulement la bonne réponse', 'Les 6 UE du tronc commun, du premier au dernier chapitre']}
-              href="/qcm" cta="Lancer un QCM" mockup={<MockQCM />} />
-            <FeatureRow num="2" flip label="Consolider · révisions espacées" title="La pile « À consolider »" subtitle="Chaque erreur rejoint ta pile. Tu la rejoues jusqu'à la maîtriser, puis elle disparaît : c'est la répétition espacée, sans y penser."
-              bullets={['Rien ne se perd : une question ratée revient au bon moment', 'Une question réussie deux fois sort de la pile', 'Session de 5 minutes possible entre deux cours']}
-              href="/qcm" cta="Voir comment ça marche" mockup={<MockConsolider />} />
-            <FeatureRow num="3" label="Valider · au format de ta fac" title="Examens blancs comme chez toi" subtitle="Par UE, avec la durée et le nombre de QCM de ta faculté, notés sur 20 au barème de tes MCC. Le stress du jour J, avant le jour J."
-              bullets={['Format pré-rempli : 40 QCM en 1 h 30 à Lille, 25 en 30 min à Bordeaux…', 'Note sur 20 au barème de ta fac, comparée à sa note-seuil', 'Après l’épreuve : ce que les cases cochées en trop t’ont coûté']}
-              href="/examen" cta="Passer un examen blanc" mockup={<MockExamen />} />
-            <FeatureRow num="4" flip label="Réviser · 170 fiches et cours" title="Fiches suivies, cours complets" subtitle="Chaque fiche a son temps de lecture, son sommaire et son QCM ciblé. Tu sais toujours ce qui est lu, et ce qui reste."
-              bullets={['170 fiches synthétiques sur 9 UE, en accès libre', 'Cours détaillés avec schémas pour aller plus loin', 'Téléchargement PDF pour réviser hors ligne']}
-              href="/fiches" cta="Parcourir les fiches" mockup={<MockFiches />} />
-            <FeatureRow num="5" label="Progresser · coach de révision" title="Un coach qui te dit quoi faire" subtitle="Courbe par matière, objectifs de la semaine et une recommandation claire à chaque connexion."
-              bullets={['« L’Anatomie te freine : 3 QCM ciblés et tu passes la barre »', 'Priorités pondérées par les coefficients de ta fac', 'Parcours vers tes partiels, dates de ta fac proposées']}
-              href="/inscription" cta="Créer mon compte" mockup={<MockProgression />} />
-          </div>
-        </div>
-      </section>
-
-      {/* ================================================================
-          PROGRAMME — les 9 UE, pondérées par coefficient
-      ================================================================ */}
-      <section id="programme" className="py-20 md:py-28 bg-gradient-to-b from-white via-[#f8f9fc] to-white border-t border-slate-100 relative overflow-hidden">
-        <div className="absolute top-[20%] right-[0%] w-[320px] h-[320px] bg-violet-200/[0.16] rounded-full blur-3xl pointer-events-none" aria-hidden="true" />
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 relative">
-          <div data-reveal className="max-w-2xl mx-auto text-center mb-14">
-            <h2 className="text-4xl md:text-5xl font-black tracking-tight text-slate-900 mb-5">Le programme du tronc commun</h2>
-            <p className="text-slate-500 text-lg leading-relaxed">
-              Neuf unités d&apos;enseignement, {totalHours}{' '}heures de cours, des coefficients qui ne se valent pas. La frise donne le poids indicatif de chaque UE&nbsp;: c&apos;est là que se joue ton temps de révision.
-            </p>
-          </div>
-
-          <div data-reveal className="mb-8">
-            <div className="flex items-center gap-3 mb-4">
-              <div className="w-8 h-8 rounded-full bg-slate-900 text-white text-xs font-bold flex items-center justify-center">{byCode.length}</div>
-              <div>
-                <p className="text-xs font-bold uppercase tracking-widest text-slate-400">Tronc commun · S1 et S2</p>
-                <p className="font-bold text-slate-900">Poids de chaque UE dans la note finale</p>
-              </div>
-              <div className="ml-auto text-sm text-slate-500 font-mono hidden sm:block">{totalHours}h · coef. {totalCoeff}</div>
-            </div>
-            <div className="grid gap-1.5 rounded-2xl overflow-hidden bg-slate-100 p-1" style={{ gridTemplateColumns: `repeat(${totalCoeff}, minmax(0, 1fr))` }}>
-              {byCode.map((ue) => {
-                const t = UE_TONES[ue.color] || UE_TONES.indigo;
-                return (
-                  <div key={ue.id} className={`${t.bg} rounded-xl px-1.5 sm:px-3 py-2 sm:py-3 min-w-0 text-center sm:text-left`} style={{ gridColumn: `span ${ue.coeff}` }}>
-                    <p className="text-[10px] font-bold uppercase tracking-normal sm:tracking-wider text-white/80 mb-0.5 truncate"><span className="sm:hidden">{UE_CODES[ue.id]}</span><span className="hidden sm:inline">{UE_CODES[ue.id]} · coef. {ue.coeff}</span></p>
-                    <p className="text-xs font-bold text-white leading-tight truncate hidden sm:block">{ue.name}</p>
-                    <p className="text-[10px] font-bold text-white/80 sm:hidden">×{ue.coeff}</p>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {byCode.map((ue, i) => {
-              const t = UE_TONES[ue.color] || UE_TONES.indigo;
-              return (
-                <Link data-reveal="scale" data-reveal-delay={(i % 3) + 1} key={ue.id} href={`/programme#ue-${ue.id}`} className="group bg-white rounded-2xl border border-slate-200 p-5 hover:border-indigo-300 hover:shadow-lg hover:-translate-y-0.5 transition-all block">
-                  <div className="flex items-center justify-between mb-3">
-                    <span className="inline-flex items-center gap-2">
-                      <span className={`inline-flex items-center gap-2 text-[11px] font-bold px-2.5 py-1 rounded-full border ${t.soft}`}>
-                        <span className={`w-1.5 h-1.5 rounded-full ${t.dot}`} />{UE_CODES[ue.id]}
-                      </span>
-                      {NEW_UES.has(ue.id) && <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 bg-emerald-50 border border-emerald-100 rounded-full px-2 py-0.5">Nouveau</span>}
-                    </span>
-                    <span className="text-xs text-slate-400 font-mono">{ue.hours}h · coef. {ue.coeff}</span>
-                  </div>
-                  <h3 className="text-lg font-bold text-slate-900 mb-1.5">{ue.name}</h3>
-                  <p className="text-sm text-slate-500 leading-relaxed line-clamp-3">{ue.description}</p>
-                  <p className="mt-4 inline-flex items-center gap-1.5 text-sm font-semibold text-indigo-600 group-hover:gap-2.5 transition-all">
-                    {FICHES_DATA.filter((f) => f.subject === ue.id).length} fiches · QCM illimités <ArrowIcon className="w-3.5 h-3.5" />
-                  </p>
-                </Link>
-              );
-            })}
-          </div>
-
-          <div data-reveal className="mt-8 rounded-2xl border border-indigo-100 bg-indigo-50/60 p-5 flex flex-col sm:flex-row sm:items-center gap-3">
-            <p className="text-sm text-indigo-900 leading-relaxed flex-1">
-              <strong>Le découpage exact dépend de ta fac.</strong>{' '}Lyon a 8 UE, Montpellier 10, Paris Cité sépare l&apos;embryologie et la santé publique : renseigne ta faculté et le site n&apos;affiche que ses UE, avec ses coefficients.
-            </p>
-            <Link href="/facs" className="shrink-0 inline-flex items-center gap-1.5 text-sm font-bold text-indigo-700 hover:underline">Voir le programme de ma fac <ArrowIcon className="w-3.5 h-3.5" /></Link>
-          </div>
-
-          <div data-reveal className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 p-5 flex items-start gap-3">
-            <svg className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m9-.75a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-9 3.75h.008v.008H12v-.008Z" />
-            </svg>
-            <p className="text-sm text-amber-900 leading-relaxed">
-              <strong>En PASS, tu n&apos;as qu&apos;une chance</strong>{' '}: pas de redoublement possible. C&apos;est la raison d&apos;être des révisions espacées et des examens blancs — ne rien laisser au hasard avant le jour J.
-            </p>
-          </div>
-        </div>
-      </section>
-
-      {/* ================================================================
-          RESTE MOTIVÉ — Pico, grades, classement + aperçu du tableau de bord
-      ================================================================ */}
-      <section id="motivation" className="py-20 md:py-28 bg-gradient-to-br from-[#eef2ff] via-[#f8f9fc] to-[#f5f3ff] border-t border-indigo-100/60 relative overflow-hidden">
-        <GridBackground opacity={0.04} />
-        <div className="absolute top-[10%] left-[-4%] w-[360px] h-[360px] bg-violet-200/[0.22] rounded-full blur-3xl pointer-events-none" aria-hidden="true" />
-        <div className="absolute bottom-[5%] right-[-4%] w-[340px] h-[340px] bg-emerald-200/[0.16] rounded-full blur-3xl pointer-events-none" aria-hidden="true" />
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 relative">
-          <div className="grid lg:grid-cols-2 gap-12 lg:gap-16 items-center">
-            <div data-reveal>
-              <div className="inline-flex items-center gap-2 bg-white border border-indigo-600/15 rounded-full px-4 py-1.5 text-sm font-medium text-indigo-600 mb-6 shadow-sm">
-                <span className="text-base leading-none">🦉</span> Pico, ton coach de révision
-              </div>
-              <h2 className="text-4xl md:text-5xl font-black tracking-tight text-slate-900 mb-5 leading-tight">
-                Tenir jusqu&apos;au bout,<br className="hidden md:block" />{' '}c&apos;est un système.
-              </h2>
-              <p className="text-slate-500 text-lg leading-relaxed mb-8">
-                La première année se gagne sur la régularité, pas sur un sprint. Tout est construit pour que tu aies envie de revenir demain.
-              </p>
-              <ul className="space-y-4 mb-8">
-                {[
-                  { title: 'Pico connaît ta date de concours', desc: 'Il célèbre tes progrès, te rappelle ta pile « À consolider » et te souffle un conseil par jour. Toujours là, jamais lourd.' },
-                  { title: 'Des grades de carabin, de Bizuth à Major de promo', desc: 'Chaque bonne réponse rapporte des XP. Ton grade reflète le travail accompli, avec une série de jours et des jokers pour les jours sans.' },
-                  { title: 'Des épreuves au format de ta fac', desc: 'Renseigne ta faculté : durée, nombre de QCM et barème de tes MCC s’appliquent à tes examens blancs, avec une note sur 20 comparable à la vraie.' },
-                ].map((f) => (
-                  <li key={f.title} className="flex gap-3">
-                    <div className="w-6 h-6 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center shrink-0 mt-0.5">
-                      <CheckIcon className="w-3.5 h-3.5 text-emerald-600" />
-                    </div>
-                    <div>
-                      <p className="font-semibold text-slate-900 text-sm mb-0.5">{f.title}</p>
-                      <p className="text-sm text-slate-500 leading-relaxed">{f.desc}</p>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-              <Link href="/inscription" className="inline-flex items-center gap-2 text-indigo-600 hover:text-indigo-700 font-semibold text-sm">
-                Voir où tu te places <ArrowIcon className="w-4 h-4" />
-              </Link>
-            </div>
-
-            <div data-reveal data-reveal-delay="1" className="relative">
-              <div className="absolute -inset-4 bg-gradient-to-br from-indigo-600/10 via-violet-400/5 to-transparent rounded-3xl blur-2xl pointer-events-none" />
-              <MockDashboard />
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* ================================================================
-          TÉMOIGNAGES
-      ================================================================ */}
-      <section id="temoignages" className="py-20 md:py-28 bg-gradient-to-b from-white via-[#f5f3ff] to-white border-t border-slate-100 relative overflow-hidden">
-        <div className="absolute top-[15%] left-[3%] w-[300px] h-[300px] bg-violet-200/[0.15] rounded-full blur-3xl pointer-events-none" aria-hidden="true" />
-        <div className="absolute bottom-[10%] right-[3%] w-[300px] h-[300px] bg-indigo-200/[0.18] rounded-full blur-3xl pointer-events-none" aria-hidden="true" />
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 relative">
-          <div data-reveal className="max-w-2xl mx-auto text-center mb-14">
-            <div className="inline-flex items-center gap-2 bg-white border border-slate-200 rounded-full px-4 py-1.5 text-sm font-medium text-slate-700 mb-5 shadow-sm">
-              <div className="flex -space-x-1.5">
-                {['M', 'S', 'L', 'A'].map((l, i) => (
-                  <span key={l} className={`w-6 h-6 rounded-full border-2 border-white text-[10px] font-bold text-white flex items-center justify-center ${['bg-indigo-500', 'bg-violet-500', 'bg-cyan-500', 'bg-emerald-500'][i]}`}>{l}</span>
-                ))}
-              </div>
-              33 facultés · 170 fiches · QCM illimités
-            </div>
-            <h2 className="text-4xl md:text-5xl font-black tracking-tight text-slate-900 mb-4">Ils révisent avec nous</h2>
-            <p className="text-slate-500 text-lg">Ce que disent les étudiants qui préparent le concours sur la plateforme.</p>
-          </div>
-
-          <div className="grid md:grid-cols-3 gap-6">
-            {[
-              { name: 'Léa', role: 'PASS · Lyon Est', quote: "La pile À consolider a changé ma façon de réviser. Mes erreurs ne se perdent plus, je les retravaille jusqu'à les connaître.", gradient: 'from-indigo-500 to-violet-500' },
-              { name: 'Adam', role: 'LAS Droit · Bordeaux', quote: "Le streak et Pico me font ouvrir l'appli même les jours sans motivation. C'est bête, mais ça marche.", gradient: 'from-violet-500 to-fuchsia-500' },
-              { name: 'Inès', role: 'PASS · Paris Cité', quote: "Les examens blancs m'ont enlevé la peur du chrono. Le jour du concours, j'avais déjà fait dix fois le format.", gradient: 'from-cyan-500 to-indigo-500' },
-            ].map((t, i) => (
-              <div data-reveal="scale" data-reveal-delay={i + 1} key={t.name} className="bg-white rounded-2xl p-7 border border-slate-200 hover:shadow-lg hover:-translate-y-0.5 transition-all flex flex-col">
-                <div className="flex items-center gap-0.5 text-amber-400 mb-4">
-                  {[1, 2, 3, 4, 5].map((s) => (
-                    <svg key={s} className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.286 3.961a1 1 0 00.95.69h4.164c.969 0 1.371 1.24.588 1.81l-3.37 2.449a1 1 0 00-.363 1.118l1.285 3.96c.3.922-.755 1.688-1.54 1.118l-3.37-2.448a1 1 0 00-1.176 0l-3.37 2.448c-.784.57-1.838-.196-1.539-1.118l1.285-3.96a1 1 0 00-.363-1.118L2.05 9.388c-.783-.57-.38-1.81.588-1.81h4.164a1 1 0 00.95-.69l1.286-3.961z" /></svg>
-                  ))}
-                </div>
-                <p className="text-slate-700 leading-relaxed mb-6 flex-1 text-[15px]">&laquo;&nbsp;{t.quote}&nbsp;&raquo;</p>
-                <div className="flex items-center gap-3 pt-5 border-t border-slate-100">
-                  <div className={`w-11 h-11 rounded-full bg-gradient-to-br ${t.gradient} flex items-center justify-center text-white font-bold shrink-0`}>{t.name.charAt(0)}</div>
-                  <div>
-                    <p className="font-semibold text-slate-900 text-sm leading-tight">{t.name}</p>
-                    <p className="text-xs text-indigo-600 font-semibold mt-0.5">{t.role}</p>
-                  </div>
-                </div>
-              </div>
+      <section id="faq" className="py-20 md:py-24 bg-white">
+        <div className="max-w-3xl mx-auto px-4 sm:px-6">
+          <h2 data-reveal="words" className="font-jakarta text-[30px] md:text-[40px] font-extrabold tracking-[-0.035em] text-slate-900 text-center"><Words lines="Questions fréquentes" /></h2>
+          <div className="mt-10 flex flex-col gap-2.5">
+            {FAQ.map(([q, a], i) => (
+              <details key={q} data-reveal data-reveal-delay={Math.min(i + 1, 6)} className="group rounded-[20px] bg-slate-50 px-5 sm:px-6 open:bg-white open:shadow-[inset_0_0_0_1px_rgba(0,0,0,.08)] transition-colors">
+                <summary className="flex items-center justify-between gap-4 py-5 cursor-pointer list-none [&::-webkit-details-marker]:hidden">
+                  <span className="text-[15.5px] font-bold text-slate-900">{q}</span>
+                  <span className="w-8 h-8 rounded-full bg-white grid place-items-center shrink-0 transition-transform group-open:rotate-45" style={{ boxShadow: 'inset 0 0 0 1px rgba(0,0,0,.08)' }} aria-hidden="true">
+                    <svg className="w-4 h-4 text-slate-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.4"><path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v15m7.5-7.5h-15" /></svg>
+                  </span>
+                </summary>
+                <p className="m-0 pb-5 -mt-1 text-[15px] text-slate-600 leading-relaxed">{a}</p>
+              </details>
             ))}
           </div>
         </div>
       </section>
 
       {/* ================================================================
-          FAQ + bandeau concours (visiteurs)
+          CTA FINAL
       ================================================================ */}
-      <FaqSection />
-      <ConcoursBanner />
-
-      {/* ================================================================
-          CTA FINAL — sombre, minimal
-      ================================================================ */}
-      <section id="tarifs" className="py-24 md:py-32 bg-slate-900 relative overflow-hidden border-t border-slate-800">
-        <div className="absolute inset-0 pointer-events-none opacity-[0.06]" style={{ backgroundImage: 'linear-gradient(to right, white 1px, transparent 1px), linear-gradient(to bottom, white 1px, transparent 1px)', backgroundSize: '44px 44px' }} />
-        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[800px] h-[400px] bg-indigo-600/30 rounded-full blur-[120px] pointer-events-none" />
-        <div data-reveal className="relative max-w-4xl mx-auto px-4 sm:px-6 text-center">
-          <h2 className="text-4xl md:text-6xl font-black tracking-tight text-white mb-6 leading-[1.05]">Prêt à réussir ta première année&nbsp;?</h2>
-          <p className="text-slate-300 text-lg md:text-xl mb-10 max-w-xl mx-auto leading-relaxed">
-            Rejoins les étudiants qui préparent le concours PASS/LAS avec un coach dans la poche.
-          </p>
-          <div className="flex flex-col sm:flex-row gap-4 justify-center mb-8">
-            <Link href="/inscription" className="group inline-flex items-center justify-center gap-2 px-8 py-4 bg-white text-slate-900 font-semibold rounded-full hover:bg-slate-100 transition-colors shadow-xl shadow-black/20">
-              Commencer gratuitement <ArrowIcon className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
-            </Link>
-            <Link href="/tarifs" className="inline-flex items-center justify-center px-8 py-4 border border-white/20 text-white font-semibold rounded-full hover:bg-white/10 transition-colors">
-              Voir les tarifs
-            </Link>
-          </div>
-          <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-sm text-slate-400">
-            <div className="inline-flex items-center gap-1.5"><CheckIcon className="w-4 h-4 text-emerald-400" /> 7 jours de Premium offerts</div>
-            <div className="inline-flex items-center gap-1.5"><CheckIcon className="w-4 h-4 text-emerald-400" /> Sans carte bancaire</div>
-            <div className="inline-flex items-center gap-1.5"><CheckIcon className="w-4 h-4 text-emerald-400" /> Résiliation en 1 clic</div>
+      <section id="tarifs" className="px-4 sm:px-6 pb-20 md:pb-28 pt-4 bg-white">
+        <div data-reveal="grow" className="max-w-6xl mx-auto rounded-[32px] bg-[#141414] px-6 py-16 md:py-20 text-center relative overflow-hidden">
+          <div className="glow absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[700px] h-[320px] bg-indigo-600/25 rounded-full blur-[110px] pointer-events-none" aria-hidden="true" />
+          <div className="relative">
+            <h2 className="font-jakarta text-[34px] md:text-[52px] font-extrabold tracking-[-0.035em] leading-[1.05] text-white"><Words lines="Commence avec ton premier cours." /></h2>
+            <p className="seq mt-4 text-[17px] text-white/60 max-w-lg mx-auto leading-relaxed" style={{ '--d': '450ms' }}>Importe-le, fais ta première série de QCM, et garde tes fiches mémo pour le jour J.</p>
+            <div className="seq mt-8 flex flex-col sm:flex-row gap-3 justify-center" style={{ '--d': '600ms' }}>
+              <Link href="/inscription" className="group inline-flex items-center justify-center gap-2 h-[52px] px-7 bg-white text-slate-900 font-semibold rounded-full hover:bg-slate-100 transition-colors">
+                Commencer gratuitement <ArrowIcon className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
+              </Link>
+              <Link href="/tarifs" className="inline-flex items-center justify-center h-[52px] px-7 border border-white/20 text-white font-semibold rounded-full hover:bg-white/10 transition-colors">
+                Voir les tarifs
+              </Link>
+            </div>
+            <div className="mt-6 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-sm text-white/50">
+              <span className="inline-flex items-center gap-1.5"><CheckIcon className="w-4 h-4 text-emerald-400" /> 50 QCM gratuits par jour</span>
+              <span className="inline-flex items-center gap-1.5"><CheckIcon className="w-4 h-4 text-emerald-400" /> Sans carte bancaire</span>
+              <span className="inline-flex items-center gap-1.5"><CheckIcon className="w-4 h-4 text-emerald-400" /> Sans engagement</span>
+            </div>
           </div>
         </div>
       </section>
@@ -535,242 +368,116 @@ export default function Home() {
   );
 }
 
+/* « Dans le détail » : ce que « Mes cours » fait vraiment, colonne par colonne */
+const COURS_DETAILS = [
+  {
+    k: 'Lire', c: '#4f46e5', t: 'Ton cours, remis au propre',
+    items: [
+      ['Photos ou PDF.', 'Jusqu’à 12 pages d’un coup, prises avec ton téléphone ou exportées de ta fac.'],
+      ['Mot pour mot.', 'Le texte de ton prof est retranscrit fidèlement, sans résumé ni ajout.'],
+      ['Mis en forme.', 'Titres, listes, mots importants en gras et schémas recadrés à leur place.'],
+      ['Facile à parcourir.', 'Un sommaire cliquable pour sauter d’une partie à l’autre, sur ordi comme sur téléphone.'],
+    ],
+  },
+  {
+    k: 'S’entraîner', c: '#7c3aed', t: 'Des QCM sur ce que tu as vraiment appris',
+    items: [
+      ['À ton rythme.', 'Tout le cours ou une seule partie, et le nombre de questions que tu veux.'],
+      ['Format concours.', 'Une ou plusieurs bonnes réponses, notées au barème, avec ta note sur 20.'],
+      ['Corrigés par ton cours.', 'Chaque réponse cite le passage du cours qui la justifie.'],
+      ['Tes erreurs d’abord.', 'Revois seulement les questions ratées, puis relance une série.'],
+    ],
+  },
+  {
+    k: 'Retenir', c: '#0d9488', t: 'Des fiches mémo pour fixer l’essentiel',
+    items: [
+      ['Une fiche par partie.', 'L’essentiel, les définitions, les chiffres clés et les pièges classiques.'],
+      ['Mode « Se tester ».', 'Les réponses sont cachées : tu les révèles une à une pour vérifier que tu sais.'],
+      ['En PDF.', 'Télécharge tes fiches pour les relire hors ligne ou les imprimer.'],
+      ['À ta main.', 'Une fiche ne te convient pas ? Recrée-la en un clic.'],
+    ],
+  },
+];
+
+const FAQ = [
+  ['Comment marche « Mes cours » ?', 'Tu prends ton cours en photo (jusqu’à 12 pages à la fois) ou tu déposes un PDF. Il est remis au propre mot pour mot, avec ses schémas. Tu peux ensuite le relire, t’entraîner en QCM et générer ses fiches mémo, rédigés uniquement à partir de son contenu.'],
+  ['Qu’est-ce qui est gratuit ?', '50 QCM corrigés par jour, toutes les fiches de révision et un cours importé, sans limite de temps ni carte bancaire. Les cours complets, les examens blancs et les QCM illimités sont réservés à Premium : 19,99 € par mois, ou 9,99 € par mois en annuel.'],
+  ['Combien de cours puis-je importer ?', 'Ton premier cours est offert avec le plan gratuit. Avec Premium, tu peux en garder jusqu’à 70.'],
+  ['La plateforme est-elle adaptée à ma fac ?', 'Oui. Le programme couvre le tronc commun des 9 UE de PASS et de LAS, et les règles de 33 facultés (barème, épreuves, coefficients, note-seuil) sont détaillées sur la page Facultés.'],
+  ['Quelle différence entre PASS et LAS ?', 'Le PASS est une année centrée sur la santé, sans redoublement possible. La LAS est une licence avec une option santé, qui permet de candidater deux fois. Les deux mènent aux mêmes filières : médecine, pharmacie, maïeutique, odontologie et kinésithérapie.'],
+  ['Comment fonctionnent les révisions « À consolider » ?', 'Chaque question ratée rejoint ta pile « À consolider ». Tu la rejoues en sessions courtes, et elle en sort quand tu y réponds juste : c’est la répétition espacée.'],
+];
+
 /* ============================================================
-   FeatureRow — texte numéroté + mini-écran, en alternance
+   MINI-ÉCRANS « Mes cours » — même langage que le tableau de bord
 ============================================================ */
-function FeatureRow({ num, flip = false, label, title, subtitle, bullets, href, cta, mockup }) {
+const V = '124,58,237';
+
+function MockImport() {
+  const parts = ['I. Préambule', 'II. Position anatomique', 'III. Les plans', 'IV. Les mouvements'];
   return (
-    <div className={`grid md:grid-cols-2 gap-8 md:gap-14 items-center ${flip ? 'md:[direction:rtl]' : ''}`}>
-      <div data-reveal={flip ? 'right' : 'left'} className={flip ? 'md:[direction:ltr]' : ''}>
-        <div className="flex items-center gap-3 mb-4">
-          <span className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-slate-900 text-white font-bold text-sm">{num}</span>
-          <span className="text-xs font-bold uppercase tracking-widest text-slate-400">{label}</span>
+    <div className="h-full flex flex-col gap-2.5">
+      <div className="rounded-[16px] bg-white p-3.5 flex items-center gap-3" style={{ boxShadow: 'inset 0 0 0 1px rgba(0,0,0,.06)' }}>
+        <span className="w-9 h-9 rounded-[11px] grid place-items-center text-white shrink-0" style={{ background: `rgb(${V})` }}>
+          <svg className="w-[18px] h-[18px]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M6.827 6.175A2.31 2.31 0 0 1 5.186 7.23c-.38.054-.757.112-1.134.175C2.999 7.58 2.25 8.507 2.25 9.574V18a2.25 2.25 0 0 0 2.25 2.25h15A2.25 2.25 0 0 0 21.75 18V9.574c0-1.067-.75-1.994-1.802-2.169a47.865 47.865 0 0 0-1.134-.175 2.31 2.31 0 0 1-1.64-1.055l-.822-1.316a2.192 2.192 0 0 0-1.736-1.039 48.774 48.774 0 0 0-5.232 0 2.192 2.192 0 0 0-1.736 1.039l-.821 1.316Z" /><path strokeLinecap="round" strokeLinejoin="round" d="M16.5 12.75a4.5 4.5 0 1 1-9 0 4.5 4.5 0 0 1 9 0Z" /></svg>
+        </span>
+        <div className="min-w-0">
+          <p className="m-0 text-[13px] font-extrabold text-slate-900 truncate">Anatomie générale</p>
+          <p className="m-0 text-[11px] text-slate-500">Photos · 8 pages · remis au propre</p>
         </div>
-        <h3 className="text-3xl md:text-4xl font-black tracking-tight text-slate-900 mb-4 leading-tight">{title}</h3>
-        <p className="text-slate-500 text-lg leading-relaxed mb-5">{subtitle}</p>
-        <ul className="space-y-2.5 mb-6">
-          {bullets.map((b) => (
-            <li key={b} className="flex items-start gap-2.5 text-sm text-slate-700">
-              <CheckIcon className="w-4 h-4 text-emerald-500 mt-0.5 shrink-0" /><span>{b}</span>
-            </li>
+        <span className="pop ml-auto w-6 h-6 rounded-full bg-emerald-500 text-white grid place-items-center shrink-0" style={{ '--d': '900ms' }}><CheckIcon className="w-3.5 h-3.5 text-white" /></span>
+      </div>
+      <div className="rounded-[16px] bg-white p-3.5 flex-1" style={{ boxShadow: 'inset 0 0 0 1px rgba(0,0,0,.06)' }}>
+        <p className="m-0 text-[10px] font-extrabold uppercase tracking-[0.07em]" style={{ color: `rgb(${V})` }}>Sommaire</p>
+        <div className="mt-2 flex flex-col gap-1">
+          {parts.map((t, i) => (
+            <span key={t} className="seq rounded-[9px] px-2 py-1.5 text-[11.5px] font-semibold flex items-center gap-2" style={{ '--d': `${450 + i * 110}ms`, ...(i === 1 ? { background: `rgba(${V},.09)`, color: `rgb(${V})` } : { color: '#45454d' }) }}>
+              <span className="w-1.5 h-1.5 rounded-full" style={{ background: i <= 1 ? `rgb(${V})` : '#d4d4d8' }} />{t}
+            </span>
           ))}
-        </ul>
-        <Link href={href} className="inline-flex items-center gap-1.5 text-indigo-600 font-semibold text-sm hover:underline">
-          {cta} <ArrowIcon className="w-4 h-4" />
-        </Link>
-      </div>
-      <div data-reveal={flip ? 'left' : 'right'} data-reveal-delay="1" className={`relative ${flip ? 'md:[direction:ltr]' : ''}`}>
-        <div className="absolute -inset-4 bg-gradient-to-br from-indigo-600/10 via-violet-400/[0.04] to-transparent rounded-3xl blur-2xl pointer-events-none" />
-        <div className="relative">{mockup}</div>
+        </div>
       </div>
     </div>
   );
 }
 
-/* ============================================================
-   MOCKUPS — mini-écrans produit
-============================================================ */
-function MockFrame({ label, badge, children }) {
+function MockCoursQcm() {
+  const opts = [['A', 'Est vertical, parallèle au front', 'good'], ['B', 'Sépare la droite de la gauche', 'off'], ['C', 'Réalise une coupe antéro-postérieure', 'good']];
   return (
-    <div className="bg-white rounded-2xl shadow-xl shadow-slate-900/[0.06] border border-slate-200/60 overflow-hidden">
-      <div className="flex items-center gap-1.5 px-4 py-2.5 border-b border-slate-100 bg-slate-50/60">
-        <span className="w-2 h-2 rounded-full bg-red-300" /><span className="w-2 h-2 rounded-full bg-amber-300" /><span className="w-2 h-2 rounded-full bg-emerald-300" />
-        <span className="ml-3 text-[11px] text-slate-400 font-mono truncate">{label}</span>
-        {badge && <span className="ml-auto text-[11px] font-mono text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded-full font-bold">{badge}</span>}
+    <div className="h-full rounded-[16px] bg-white p-3.5 flex flex-col" style={{ boxShadow: 'inset 0 0 0 1px rgba(0,0,0,.06)' }}>
+      <div className="flex gap-[3px]">{[1, 1, 0.5, 0, 0, 0].map((v, i) => <span key={i} className="anim-bar flex-1 h-1.5 rounded-full" style={{ transitionDelay: `${400 + i * 90}ms`, background: v === 1 ? '#059669' : v ? `rgba(${V},.55)` : 'rgba(0,0,0,.08)' }} />)}</div>
+      <p className="m-0 mt-2.5 text-[10px] font-extrabold uppercase tracking-[0.07em]" style={{ color: `rgb(${V})` }}>III. Les plans</p>
+      <p className="m-0 mt-1 text-[13px] font-extrabold text-slate-900 leading-snug">Le plan frontal (ou coronal) :</p>
+      <div className="mt-2 flex flex-col gap-1">
+        {opts.map(([l, t, st], i) => (
+          <span key={l} className="seq rounded-[11px] px-2.5 py-1.5 flex items-center gap-2 text-[11px]" style={{ '--d': `${550 + i * 120}ms`, ...(st === 'good' ? { background: 'rgba(5,150,105,.07)', boxShadow: 'inset 0 0 0 1.5px rgba(5,150,105,.5)', color: '#065f46', fontWeight: 600 } : { boxShadow: 'inset 0 0 0 1px rgba(0,0,0,.08)', color: '#6b6b73' }) }}>
+            <span className="w-5 h-5 rounded-[6px] grid place-items-center text-[10px] font-extrabold shrink-0" style={st === 'good' ? { background: '#059669', color: '#fff' } : { background: 'hsl(0 0% 95%)' }}>{st === 'good' ? <CheckIcon className="w-3 h-3 text-white" /> : l}</span>
+            <span className="truncate">{t}</span>
+          </span>
+        ))}
       </div>
-      <div className="p-5">{children}</div>
+      <p className="seq m-0 mt-auto pt-2 rounded-[11px] px-2.5 pb-2 text-[10.5px] leading-snug text-slate-700" style={{ background: 'rgba(5,150,105,.07)', '--d': '950ms' }}><strong className="text-slate-900">Ton cours :</strong> le plan frontal est parallèle au front.</p>
     </div>
   );
 }
 
-function MockQCM() {
-  const options = [
-    { t: 'La cystéine, grâce à son groupement thiol', ok: true },
-    { t: 'La méthionine, grâce à son thioéther', ok: false },
-    { t: 'La sérine, grâce à son hydroxyle', ok: false },
-    { t: 'La thréonine', ok: false },
-  ];
+function MockFicheMemo() {
   return (
-    <MockFrame label="QCM · Chimie / Biochimie · 7/10" badge="UE1">
-      <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-2">Question 7</p>
-      <p className="text-[13px] font-semibold text-slate-800 leading-snug mb-3">Quel acide aminé peut former des ponts disulfure&nbsp;?</p>
-      <div className="space-y-1.5">
-        {options.map((o, i) => (
-          <div key={o.t} className={`flex items-center gap-2.5 rounded-lg border px-3 py-2 text-[11.5px] ${o.ok ? 'bg-emerald-50 border-emerald-300 text-emerald-900 font-semibold' : 'bg-white border-slate-200 text-slate-600'}`}>
-            <span className={`w-5 h-5 rounded-md text-[10px] font-bold flex items-center justify-center shrink-0 ${o.ok ? 'bg-emerald-500 text-white' : 'bg-slate-100 text-slate-500'}`}>{['A', 'B', 'C', 'D'][i]}</span>
-            <span className="truncate">{o.t}</span>
-            {o.ok && <CheckIcon className="w-3.5 h-3.5 text-emerald-600 ml-auto shrink-0" />}
-          </div>
-        ))}
+    <div className="h-full rounded-[16px] bg-white p-3.5 flex flex-col gap-2.5" style={{ boxShadow: 'inset 0 0 0 1px rgba(0,0,0,.06)' }}>
+      <div>
+        <p className="m-0 text-[10px] font-extrabold uppercase tracking-[0.07em]" style={{ color: `rgb(${V})` }}>Fiche 03</p>
+        <p className="m-0 mt-0.5 text-[14px] font-extrabold text-slate-900">Les plans</p>
+        <span className="anim-bar block mt-1.5 w-6 h-[3px] rounded-full" style={{ background: `rgb(${V})` }} />
       </div>
-      <div className="mt-3 bg-indigo-50 border border-indigo-100 rounded-lg p-3">
-        <p className="text-[10px] font-bold uppercase tracking-wider text-indigo-700 mb-1">Correction</p>
-        <p className="text-[11px] text-indigo-900 leading-snug">Seule la cystéine porte un thiol (–SH) capable de former un pont S–S. La méthionine contient du soufre, mais sous forme thioéther.</p>
+      <div className="flex flex-col gap-1.5 text-[11px] text-slate-700 leading-snug">
+        <span className="seq flex gap-2" style={{ '--d': '500ms' }}><span className="mt-[5px] w-1 h-1 rounded-full shrink-0" style={{ background: `rgb(${V})` }} /><span>Le <strong className="text-slate-900">plan sagittal</strong> sépare la droite et la gauche.</span></span>
+        <span className="seq flex gap-2" style={{ '--d': '620ms' }}><span className="mt-[5px] w-1 h-1 rounded-full shrink-0" style={{ background: `rgb(${V})` }} /><span>Les coupes sont vues <span className="rounded px-6" style={{ background: `rgba(${V},.14)` }} /> .</span></span>
       </div>
-    </MockFrame>
-  );
-}
-
-function MockConsolider() {
-  const items = [
-    { s: 'Anatomie', q: 'Nerf crânien de la mimique', due: "Aujourd'hui", tone: 'text-rose-600 bg-rose-50' },
-    { s: 'Biophysique', q: 'Loi de Beer-Lambert', due: 'Demain', tone: 'text-amber-600 bg-amber-50' },
-    { s: 'Chimie', q: 'pH d’un acide fort 0,01 M', due: 'Dans 3 j', tone: 'text-slate-500 bg-slate-100' },
-  ];
-  return (
-    <MockFrame label="À consolider · 12 questions" badge="5 min">
-      <div className="flex items-center justify-between mb-3">
-        <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Tes erreurs à revoir</p>
-        <span className="text-[10px] font-bold text-emerald-600">3 sorties de la pile cette semaine</span>
+      <div className="seq grid grid-cols-2 gap-1.5" style={{ '--d': '760ms' }}>
+        <span className="rounded-[10px] px-2 py-1.5 text-[10.5px] text-slate-700" style={{ background: `rgba(${V},.06)`, boxShadow: `inset 0 0 0 1px rgba(${V},.14)` }}><strong className="text-slate-900">3 plans</strong> de référence</span>
+        <span className="rounded-[10px] px-2 py-1.5 text-[10.5px] text-slate-700" style={{ background: `rgba(${V},.06)`, boxShadow: `inset 0 0 0 1px rgba(${V},.14)` }}><strong className="text-slate-900">1 axe</strong> du corps</span>
       </div>
-      <div className="space-y-1.5">
-        {items.map((it) => (
-          <div key={it.q} className="flex items-center gap-3 rounded-lg border border-slate-200 bg-white px-3 py-2">
-            <span className="text-[10px] font-bold text-indigo-600 bg-indigo-50 px-1.5 py-0.5 rounded-md shrink-0">{it.s}</span>
-            <span className="text-[11.5px] text-slate-700 truncate flex-1">{it.q}</span>
-            <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md shrink-0 ${it.tone}`}>{it.due}</span>
-          </div>
-        ))}
-      </div>
-      <button className="mt-3 w-full bg-indigo-600 text-white text-[11px] font-semibold py-2.5 rounded-lg inline-flex items-center justify-center gap-1.5">Rejouer mes 12 questions <ArrowIcon className="w-3 h-3" /></button>
-    </MockFrame>
-  );
-}
-
-function MockFac() {
-  return (
-    <MockFrame label="Épreuve par UE · Chimie / Biochimie" badge="Université de Lille">
-      <div className="rounded-xl border-2 border-indigo-200 bg-white px-4 py-3 text-center mb-3">
-        <p className="text-[9px] font-bold uppercase tracking-wider text-slate-400 mb-0.5">Note au barème « dégressif 1 · 0,5 · 0,2 · 0 »</p>
-        <p className="text-3xl font-black text-slate-900">11,4<span className="text-sm text-slate-400 font-bold"> / 20</span></p>
-        <span className="mt-1.5 inline-flex rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-bold px-2.5 py-0.5">Au-dessus de la note-seuil (8/20)</span>
-      </div>
-      <div className="grid grid-cols-2 gap-2 mb-3">
-        <div className="rounded-lg bg-rose-50 border border-rose-100 px-3 py-2"><p className="text-[11px] font-bold text-rose-800">4 cases en trop</p><p className="text-[10px] text-rose-700">−1,6 pt au barème</p></div>
-        <div className="rounded-lg bg-amber-50 border border-amber-100 px-3 py-2"><p className="text-[11px] font-bold text-amber-800">2 oublis</p><p className="text-[10px] text-amber-700">−1 pt</p></div>
-      </div>
-      <div className="flex items-center justify-between text-[10.5px] text-slate-500 border-t border-slate-100 pt-2.5">
-        <span><strong className="text-slate-700">Format Lille</strong> · UE1.1 · 40 QCM en 1 h 30</span>
-        <span className="font-mono text-indigo-600">MCC 2025-2026</span>
-      </div>
-    </MockFrame>
-  );
-}
-
-function MockExamen() {
-  const grid = Array.from({ length: 40 }, (_, i) => (i < 23 ? 'done' : i === 23 ? 'current' : 'todo'));
-  return (
-    <MockFrame label="Examen blanc · 40 questions" badge="37:12">
-      <div className="flex items-center justify-between mb-3">
-        <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Grille de réponses</p>
-        <span className="text-[10px] font-bold text-slate-500">23 / 40 répondues</span>
-      </div>
-      <div className="grid grid-cols-10 gap-1.5 mb-3">
-        {grid.map((g, i) => (
-          <span key={i} className={`h-6 rounded-md text-[9px] font-bold flex items-center justify-center ${g === 'done' ? 'bg-indigo-600 text-white' : g === 'current' ? 'bg-amber-400 text-white ring-2 ring-amber-200' : 'bg-slate-100 text-slate-400'}`}>{i + 1}</span>
-        ))}
-      </div>
-      <div className="grid grid-cols-3 gap-2">
-        {[['UE1', 'Chimie', '7'], ['UE5', 'Anatomie', '8'], ['UE4', 'Biostats', '5']].map(([c, n, k]) => (
-          <div key={c} className="bg-slate-50 rounded-lg p-2.5 border border-slate-100">
-            <p className="text-[9px] font-bold uppercase tracking-wider text-slate-400">{c} · {n}</p>
-            <p className="text-sm font-bold text-slate-900">{k} <span className="text-[10px] text-slate-400 font-normal">questions</span></p>
-          </div>
-        ))}
-      </div>
-    </MockFrame>
-  );
-}
-
-function MockFiches() {
-  const fiches = [
-    { t: 'Ostéologie et arthrologie', min: 4, read: true },
-    { t: 'Myologie', min: 3, read: true },
-    { t: 'Angiologie', min: 5, read: false },
-    { t: 'Neuroanatomie', min: 6, read: false },
-  ];
-  return (
-    <MockFrame label="Fiches · Anatomie · UE5" badge="18 / 25 lues">
-      <div className="h-1.5 bg-slate-100 rounded-full overflow-hidden mb-3"><div className="anim-bar h-full bg-indigo-600 rounded-full" style={{ width: '72%' }} /></div>
-      <div className="space-y-1.5">
-        {fiches.map((f) => (
-          <div key={f.t} className="flex items-center gap-3 rounded-lg border border-slate-200 bg-white px-3 py-2">
-            <span className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 ${f.read ? 'bg-emerald-500 text-white' : 'bg-slate-100'}`}>{f.read && <CheckIcon className="w-3 h-3 text-white" />}</span>
-            <span className={`text-[11.5px] flex-1 truncate ${f.read ? 'text-slate-500' : 'text-slate-800 font-semibold'}`}>{f.t}</span>
-            <span className="text-[10px] text-slate-400 font-mono shrink-0">{f.min} min</span>
-          </div>
-        ))}
-      </div>
-      <div className="mt-3 flex items-center justify-between text-[10px]">
-        <span className="text-slate-400">Cours complet + schémas · PDF</span>
-        <span className="text-indigo-600 font-semibold">QCM sur cette fiche →</span>
-      </div>
-    </MockFrame>
-  );
-}
-
-function MockProgression() {
-  const bars = [
-    { n: 'Chimie / Biochimie', v: 82, c: 'bg-emerald-500' },
-    { n: 'Biologie cellulaire', v: 74, c: 'bg-emerald-500' },
-    { n: 'Biostatistiques', v: 61, c: 'bg-amber-500' },
-    { n: 'Anatomie', v: 48, c: 'bg-rose-500' },
-  ];
-  return (
-    <MockFrame label="Progression · 4 semaines" badge="↑ +9 pts">
-      <div className="space-y-2.5 mb-4">
-        {bars.map((b) => (
-          <div key={b.n}>
-            <div className="flex justify-between text-[11px] mb-1"><span className="text-slate-600 font-medium">{b.n}</span><span className="text-slate-400 font-mono">{b.v}%</span></div>
-            <div className="h-1.5 rounded-full bg-slate-100 overflow-hidden"><div className={`anim-bar h-full ${b.c} rounded-full`} style={{ width: `${b.v}%` }} /></div>
-          </div>
-        ))}
-      </div>
-      <div className="bg-violet-50 border border-violet-100 rounded-lg p-3 flex gap-2.5 items-start">
-        <span className="text-lg leading-none">🦉</span>
-        <p className="text-[11px] text-violet-900 leading-snug"><strong>L&apos;Anatomie te freine</strong>{' '}(48 %). Trois QCM ciblés cette semaine et tu passes la barre des 60 %.</p>
-      </div>
-    </MockFrame>
-  );
-}
-
-function MockDashboard() {
-  return (
-    <div className="relative bg-white rounded-2xl shadow-2xl shadow-slate-900/10 border border-slate-200/60 overflow-hidden">
-      <div className="flex items-center gap-1.5 px-4 py-3 border-b border-slate-100 bg-slate-50">
-        <span className="w-2.5 h-2.5 rounded-full bg-red-300" /><span className="w-2.5 h-2.5 rounded-full bg-amber-300" /><span className="w-2.5 h-2.5 rounded-full bg-emerald-300" />
-        <span className="ml-3 text-xs text-slate-400 font-mono">Tableau de bord · J-134</span>
-      </div>
-      <div className="p-6 space-y-4">
-        <div className="flex items-center justify-between">
-          <p className="text-lg font-black text-slate-900">Bonsoir Emma</p>
-          <div className="flex items-center gap-1.5">
-            <span className="text-[11px] font-bold text-slate-800 bg-slate-50 border border-slate-100 rounded-full px-2 py-1">🤓 Carabin</span>
-            <span className="text-[11px] font-bold text-slate-800 bg-slate-50 border border-slate-100 rounded-full px-2 py-1">🔥 7</span>
-          </div>
-        </div>
-        <div className="relative mx-1" style={{ height: 30 }}>
-          <div className="absolute left-0 right-6 top-[15px]" style={{ height: 3, borderRadius: 3, background: 'repeating-linear-gradient(90deg, #d7d9e8 0 5px, transparent 5px 11px)' }} />
-          <div className="anim-bar absolute left-0 top-[15px]" style={{ height: 3, width: '58%', borderRadius: 3, background: 'linear-gradient(90deg, #4f46e5, #7c3aed)' }} />
-          <span className="absolute text-lg" style={{ left: '58%', top: -4, transform: 'translateX(-50%)' }}>🧑‍🎓</span>
-          <span className="absolute right-0 top-[2px] text-lg">🏁</span>
-        </div>
-        <div className="flex justify-between text-[9px] font-bold text-slate-400 uppercase tracking-wide mx-1 -mt-2"><span>Départ</span><span>Le concours · 15 nov.</span></div>
-        <div className="grid grid-cols-3 gap-2">
-          <div className="rounded-xl p-3 text-white" style={{ background: 'linear-gradient(135deg, #4f46e5, #7c3aed)' }}>
-            <p className="text-base leading-none mb-1.5">🔁</p><p className="text-[10.5px] font-bold leading-tight">À consolider</p><p className="text-[9px] opacity-80 mt-0.5">12 questions</p>
-          </div>
-          <div className="rounded-xl p-3 bg-indigo-50 border border-indigo-100"><p className="text-base leading-none mb-1.5">✅</p><p className="text-[10.5px] font-bold text-slate-900 leading-tight">QCM</p><p className="text-[9px] text-slate-500 mt-0.5">Toutes UE</p></div>
-          <div className="rounded-xl p-3 bg-amber-50 border border-amber-100"><p className="text-base leading-none mb-1.5">⚡</p><p className="text-[10.5px] font-bold text-slate-900 leading-tight">Éclair</p><p className="text-[9px] text-slate-500 mt-0.5">5 min</p></div>
-        </div>
-        <div className="bg-violet-50 border border-violet-100 rounded-xl px-4 py-3 flex items-start gap-3">
-          <span className="text-2xl leading-none">🦉</span>
-          <div>
-            <p className="text-[10px] font-bold uppercase tracking-wide text-violet-600 mb-0.5">Pico · Conseil du jour</p>
-            <p className="text-[12px] text-slate-800 leading-snug">Sept jours d&apos;affilée, Emma. Dix minutes sur l&apos;Anatomie et tu gardes ta série&nbsp;🔥</p>
-          </div>
-        </div>
-      </div>
+      <p className="pop m-0 mt-auto rounded-[11px] px-2.5 py-2 text-[10.5px] leading-snug origin-left" style={{ background: 'rgba(217,119,6,.08)', color: '#78350f', '--d': '900ms' }}><strong>Piège :</strong> en France, on dessine le côté droit.</p>
     </div>
   );
 }

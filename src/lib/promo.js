@@ -22,14 +22,17 @@ export function promoDaysLeft() {
 
 /** Montants affichés (TTC). L'annuel est aussi ramené au mois pour la comparaison. */
 export const HEADLINE = {
-  perMonth: '7,50',       // équivalent mensuel de l'annuel (89,99 / 12)
-  yearTotal: '89,99',     // montant réellement facturé par an
-  yearFull: '89,99',
-  monthlyPromo: '12,99',
-  monthlyFull: '12,99',
+  perMonth: '9,99',       // équivalent mensuel de l'annuel (119,88 / 12)
+  yearTotal: '119,88',    // montant réellement facturé par an
+  yearFull: '119,88',
+  monthlyPromo: '19,99',
+  monthlyFull: '19,99',
 };
 
 export const PRICING = {
-  monthly: { full: '12,99', promo: '12,99', suffix: '/mois', noteFull: 'sans engagement, annulable à tout moment', notePromo: 'sans engagement, annulable à tout moment' },
-  yearly: { full: '7,50', promo: '7,50', suffix: '/mois', noteFull: 'facturé 89,99 € par an', notePromo: 'facturé 89,99 € par an', badge: '' },
+  monthly: { full: '19,99', promo: '19,99', suffix: '/mois', noteFull: 'sans engagement, annulable à tout moment', notePromo: 'sans engagement, annulable à tout moment' },
+  yearly: { full: '9,99', promo: '9,99', suffix: '/mois', noteFull: 'facturé 119,88 € par an', notePromo: 'facturé 119,88 € par an', badge: '' },
 };
+
+/* Plan gratuit (Découverte) : questions de QCM corrigées par jour. */
+export const FREE_DAILY_QCM = 50;

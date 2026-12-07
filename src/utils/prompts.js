@@ -104,7 +104,7 @@ export function styleBlock(style, subject = null) {
 
 STYLE ATTENDU :
 ${style.fac ? `- L'étudiant prépare le concours à ${style.fac}. Rédige dans l'esprit des annales de première année de santé de cette faculté : énoncés parfois contextualisés (situation clinique simple, valeurs numériques), propositions à juger indépendamment.` : ''}
-- Barème de l'étudiant : ${bar}. Chaque proposition doit donc être tranchable sans ambiguïté, avec des pièges de lecture réalistes (négations, unités, ordres de grandeur, inversions).
+- Barème : ${bar}. Chaque proposition doit donc être tranchable sans ambiguïté, avec des pièges de lecture réalistes (négations, unités, ordres de grandeur, inversions).
 ${style.voie === 'las' ? '- Étudiant en LAS : privilégie les notions structurantes du programme santé plutôt que les détails périphériques.' : ''}${formatLines(style.formats, subject)}`;
 }
 

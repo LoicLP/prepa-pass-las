@@ -39,11 +39,10 @@ export function PremiumProvider({ children }) {
     loadProfile();
   }, [user]);
 
-  // Essai Premium offert : 7 jours de toutes les fonctionnalités à compter de la création du compte
-  // (48 h jusqu'en septembre 2026 : trop court pour une deuxième visite).
-  // Basé sur user.created_at → aucune écriture en base, impossible à « réactiver ».
-  const TRIAL_HOURS = 7 * 24;
-  const trialEndsAt = user?.created_at
+  // Plus d'essai Premium offert depuis décembre 2026 (c'était 7 jours) : TRIAL_HOURS = 0 désactive l'essai
+  // sans toucher au reste du code. Basé sur user.created_at → aucune écriture en base.
+  const TRIAL_HOURS = 0;
+  const trialEndsAt = TRIAL_HOURS > 0 && user?.created_at
     ? new Date(new Date(user.created_at).getTime() + TRIAL_HOURS * 3600 * 1000)
     : null;
   const trialActive = tier === 'gratuit' && !!trialEndsAt && trialEndsAt > new Date();

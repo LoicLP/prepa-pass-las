@@ -3,7 +3,7 @@
  * `variant` : 'hero' (fond clair) ou 'dark' (section CTA sombre).
  *
  * Volontairement sans montants : le chiffrage de l'offre vit sur la page
- * Tarifs, la ligne ne porte que la promesse d'entrée (essai sans carte).
+ * Tarifs, la ligne ne porte que la promesse d'entrée (plan gratuit sans carte).
  */
 export default function PromoPriceLine({ variant = 'hero' }) {
   const dark = variant === 'dark';
@@ -13,7 +13,7 @@ export default function PromoPriceLine({ variant = 'hero' }) {
   return (
     <p className={base}>
       Gratuit · sans carte bancaire ·{' '}
-      <strong className={accent}>7 jours de Premium offerts</strong>
+      <strong className={accent}>50 QCM corrigés par jour</strong>
     </p>
   );
 }

@@ -56,13 +56,13 @@ export function AuthProvider({ children }) {
     return () => subscription.unsubscribe();
   }, []);
 
-  const signUp = async (name, email, password) => {
+  const signUp = async (name, email, password, profile = null) => {
     if (!supabase) throw new Error('Supabase non configuré');
     const { data, error } = await supabase.auth.signUp({
       email,
       password,
       options: {
-        data: { full_name: name },
+        data: { full_name: name, ...(profile ? { profile } : {}) },
       },
     });
     if (error) throw error;

@@ -34,7 +34,7 @@ export default function Footer() {
           <div>
             <h4 className="text-sm font-bold text-white uppercase tracking-wider mb-4">Support</h4>
             <ul className="space-y-2.5 text-sm">
-              <li><Link href="/contact" className="hover:text-primary-400 transition-colors">Signaler un bug</Link></li>
+              <li><Link href="/contact?sujet=bug" className="hover:text-primary-400 transition-colors">Signaler un bug</Link></li>
               <li><Link href="/contact" className="hover:text-primary-400 transition-colors">Nous contacter</Link></li>
               <li><Link href="/cgu" className="hover:text-primary-400 transition-colors">CGU</Link></li>
               <li><Link href="/cgv" className="hover:text-primary-400 transition-colors">CGV</Link></li>

@@ -1,7 +1,8 @@
 import { createClient } from '@supabase/supabase-js';
 import { NextResponse } from 'next/server';
+import { removeAllFor } from '@/lib/mesCours';
 
-// Supprime définitivement le compte de l'utilisateur authentifié (auth + profil).
+// Supprime définitivement le compte de l'utilisateur authentifié (auth + profil + cours importés).
 export async function POST(request) {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -27,6 +28,7 @@ export async function POST(request) {
 
   // Supprimer les données de profil puis le compte auth
   await admin.from('user_profiles').delete().eq('id', user.id);
+  await removeAllFor(admin, user.id); // cours importés (« Mes cours »)
   const { error: delError } = await admin.auth.admin.deleteUser(user.id);
   if (delError) {
     return NextResponse.json({ error: delError.message }, { status: 500 });

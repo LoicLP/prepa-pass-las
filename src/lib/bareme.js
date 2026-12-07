@@ -9,6 +9,10 @@
    - degressif50  : grille 1 / 0,5 / 0 (Nice, MCC officielles)
    - degressif80  : grille 1 / 0,8 / 0,25 / 0 (Tours, d'après le tutorat)
    - item_02_01   : +0,2 par item juste, −0,1 par item faux, plancher zéro (Toulouse, d'après les prépas) */
+/* Barème appliqué à TOUS les étudiants pour noter les QCM et les examens blancs.
+   Les barèmes des facultés restent consultables (fiches des facs) mais ne changent plus la note. */
+export const BAREME_COMMUN = 'partiel';
+
 export const SCALES = { differences: [1, 0.7, 0.1], degressif: [1, 0.5, 0.2], degressif75: [1, 0.75, 0.5], degressif50: [1, 0.5], degressif80: [1, 0.8, 0.25] };
 
 export function scoreAnswer(q, a, bareme = 'partiel') {

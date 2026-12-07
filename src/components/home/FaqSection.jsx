@@ -21,7 +21,7 @@ const FAQ_ITEMS = [
   {
     question: 'La plateforme est-elle adaptée à toutes les universités ?',
     answer:
-      'Oui, et plus que ça : renseigne ta faculté et la plateforme applique le barème de ses MCC à tes examens blancs (points négatifs, dégressif par discordance, tout ou rien…), pré-remplit la durée et le nombre de QCM de chaque UE, tient compte des coefficients et de la note-seuil, et te propose les dates de partiels. Nous avons lu les MCC de 33 facultés : le détail, avec les sources, est sur la page Facultés.',
+      'Oui. Le programme couvert est le tronc commun des neuf UE de PASS et de LAS, et la notation est la même pour tous. Les règles propres à chaque université (barème des QCM, durée des épreuves, coefficients, note-seuil, dates) sont détaillées, avec leurs sources, sur la page Facultés : nous avons lu les MCC de 33 facultés.',
   },
   {
     question: 'Puis-je utiliser la plateforme dès la terminale ?',
@@ -46,9 +46,9 @@ const FAQ_ITEMS = [
       'En PASS, 8 à 10h par jour. Notre plateforme aide à optimiser ce temps avec des sessions QCM ciblées de 30 min à 1h en complément. La régularité est la clé.',
   },
   {
-    question: 'C\'est quoi les XP, les grades et la série ?',
+    question: 'C\'est quoi la série et les badges ?',
     answer:
-      'Chaque bonne réponse rapporte des XP qui te font monter en grade de carabin, de Bizuth à Major de promo. Réviser chaque jour entretient ta série 🔥 (avec des jokers si tu rates un jour). Les badges complètent le système — conçu pour récompenser la régularité, pas la chance.',
+      'Réviser chaque jour entretient ta série 🔥, avec deux jokers par mois si tu rates un jour. Des badges saluent tes étapes (premières sessions, jours d\'affilée…). Le tout récompense la régularité, pas la chance.',
   },
   {
     question: 'Comment fonctionnent les révisions espacées (« À consolider ») ?',
