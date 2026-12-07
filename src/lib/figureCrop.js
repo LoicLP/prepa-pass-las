@@ -1,4 +1,7 @@
-import sharp from 'sharp';
+/* sharp (traitement d'image) n'est chargé qu'au moment de recadrer des schémas : un souci de chargement
+   ne bloque ni la liste des cours ni un dépôt tel quel, et la mise en forme continue sans les schémas. */
+let sharpMod = null;
+const loadSharp = async () => (sharpMod ||= (await import('sharp')).default);
 
 /* Recadrage précis d'une illustration dans une page.
    Le modèle donne un cadre approximatif ; on le corrige sur les pixels :
@@ -25,6 +28,7 @@ function dilate(src, w, h, r, ry) {
 
 /* Prépare une page : masque d'encre + blocs connexes. Renvoie null si le fond n'est pas uni (photo). */
 export async function analysePage(buf) {
+  const sharp = await loadSharp();
   const base = sharp(buf).rotate();
   const { data, info } = await base.clone().resize({ width: MW }).removeAlpha().raw().toBuffer({ resolveWithObject: true });
   const w = info.width, h = info.height, n = w * h;
@@ -78,6 +82,7 @@ export async function analysePage(buf) {
 
 /* box = [ymin, xmin, ymax, xmax] en 0–1000. Renvoie { buf (JPEG), x0, x1 (place dans la page, 0–1), beside }. */
 export async function cropFigure(buf, box, page) {
+  const sharp = await loadSharp();
   const base = sharp(buf).rotate();
   const meta = page ? { width: page.W, height: page.H } : await base.clone().toBuffer({ resolveWithObject: true }).then((r) => r.info);
   const W = meta.width, H = meta.height;
@@ -212,6 +217,7 @@ async function pool(items, size, fn) { let i = 0; await Promise.all(Array.from({
 
 /* pageBufs : { numéro de page: Buffer image }. Renvoie [{ n, page, box:[ymin,xmin,ymax,xmax], label }] dans l'ordre du document. */
 export async function detectFigures(genAI, pageBufs, max = 40) {
+  const sharp = await loadSharp();
   const cfg = { temperature: 0, responseMimeType: 'application/json', thinkingConfig: { thinkingBudget: 0 } };
   const detector = genAI.getGenerativeModel({ model: DETECT_MODEL, generationConfig: { ...cfg, responseSchema: { type: 'array', items: { type: 'object', properties: { box_2d: BOX, type: { type: 'string', enum: ['illustration', 'texte', 'decor'] }, label: { type: 'string' } }, required: ['box_2d', 'type', 'label'] } } } });
   const pages = Object.keys(pageBufs).map(Number).sort((a, b) => a - b);

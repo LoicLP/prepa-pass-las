@@ -149,23 +149,43 @@ MISE EN FORME :
 - Définition, remarque ou « à retenir » que le cours présente déjà comme tel (encadré, « Définition : », « NB », « Attention », « À retenir ») : mets ce bloc dans un blockquote, sans changer son texte.
 - Tableaux : la ligne d'en-têtes, s'il y en a une dans le cours, va dans thead avec des th ; s'il n'y en a pas, n'écris pas de thead (jamais d'en-tête vide ou inventé). Quand la première colonne nomme chaque ligne (une notion, puis sa description), ses cellules sont des th. Une cellule qui contient une énumération utilise ul/li.
 - Formules : texte simple avec sub et sup (H<sub>2</sub>O, 10<sup>-3</sup>).
+- Colonnes : quand le document place du texte côte à côte, une partie à gauche et une autre à droite de la page (mise en page sur deux colonnes, ou deux blocs de texte voisins), garde cette disposition. Écris seule sur une ligne [[COLONNES]], puis le contenu de la colonne de gauche, puis seule sur une ligne [[COLONNE]], puis le contenu de la colonne de droite, puis seule sur une ligne [[/COLONNES]]. Chaque colonne contient son propre HTML complet (titres, paragraphes, listes), dans l'ordre où on la lit de haut en bas. Trois colonnes au plus : ajoute alors un second [[COLONNE]]. Une nouvelle page, ou un passage qui reprend sur toute la largeur, ouvre un nouveau bloc. N'utilise pas ces balises pour un tableau (écris une table) ni pour une illustration placée à côté du texte (la balise de l'illustration suffit), ni quand le texte occupe simplement toute la largeur de la page.
 
 PREMIÈRE LIGNE de ta réponse, avant le HTML : « TITRE: » suivi du titre du cours tel qu'il apparaît dans le document (ou, s'il n'y en a pas, de son sujet en six mots au plus).`;
 
 
+/* Colonnes : les balises [[COLONNES]] / [[COLONNE]] / [[/COLONNES]] écrites par le modèle deviennent
+   [[COLS]] / [[COL]] / [[/COLS]], seules entre deux blocs (jamais à l'intérieur d'un paragraphe).
+   Un bloc mal formé (pas de fermeture, une seule colonne, colonne vide) est remis en texte continu. */
+export function normalizeColumns(html) {
+  const tag = (name) => new RegExp(`(?:<p>\\s*)?\\[\\[\\s*${name}\\s*\\]\\](?:\\s*<br\\s*/?>)?(?:\\s*</p>)?`, 'gi');
+  let out = String(html || '')
+    .replace(tag('COLONNES'), '\u0001').replace(tag('/\\s*COLONNES'), '\u0002').replace(tag('COLONNE'), '\u0003');
+  out = out.replace(/\u0001([^\u0001\u0002]*?)\u0002/g, (_, inner) => {
+    const cols = inner.split('\u0003').map((c) => c.trim());
+    if (cols.length < 2 || cols.length > 3 || cols.some((c) => !c.replace(/<[^>]+>/g, '').trim() && !/\[\[SCHEMA/i.test(c))) return cols.join('\n');
+    return `\n[[COLS]]\n${cols.join('\n[[COL]]\n')}\n[[/COLS]]\n`;
+  });
+  return out.replace(/[\u0001\u0002\u0003]/g, '');
+}
+
 /* figs : illustrations repérées au préalable, [{ n, page, box, label }]. null = pas d'image de page disponible. */
-export function formatPrompt(figs) {
+export function formatPrompt(figs, columns = []) {
   const rule = figs && figs.length
     ? `Les illustrations du document ont déjà été repérées, elles sont numérotées dans la liste « ILLUSTRATIONS » ci-dessous. Pour chacune, écris seule sur une ligne la balise [[SCHEMA n]] avec son numéro, à l'endroit du cours où se trouve le HAUT de l'illustration : juste avant le premier texte situé à sa hauteur ou plus bas. Le texte placé à côté de l'illustration dans le document vient donc APRÈS la balise, et le texte placé au-dessus vient avant. Ne coupe jamais une phrase ni une liste pour placer une balise : mets-la avant le paragraphe ou la liste. Chaque numéro de la liste doit apparaître une fois et une seule, y compris les photographies et reproductions d'œuvres. N'invente aucun autre numéro.`
     : `À son emplacement, écris seule sur une ligne la balise [[SCHEMA 0]].`;
   let out = FORMAT_BASE.replace('%%FIGURES%%', rule);
+  if (columns.length) {
+    const pages = columns.map((c) => `page ${c.page} (${c.cols} colonnes)`).join(', ');
+    out += `\n\nDISPOSITION EN COLONNES (repérée automatiquement, à respecter) : ${pages}. Sur ces pages, le texte est disposé côte à côte, à gauche et à droite. Reproduis cette disposition avec les balises de colonnes, OBLIGATOIREMENT, et ne lis pas la page ligne par ligne d'un bord à l'autre : lis chaque colonne de haut en bas. Exemple :\n[[COLONNES]]\n<h2>Titre de la colonne de gauche</h2>\n<p>Texte de gauche…</p>\n[[COLONNE]]\n<h2>Titre de la colonne de droite</h2>\n<p>Texte de droite…</p>\n[[/COLONNES]]\nCe qui s'étend sur toute la largeur de la page (titre principal, paragraphe sous les deux colonnes) reste hors du bloc.`;
+  }
   if (figs && figs.length) out += `\n\nILLUSTRATIONS (numéro, page ou photo, position [haut, gauche, bas, droite] sur 1000, contenu) :\n` + figs.map((f) => `${f.n} : page ${f.page}, [${f.box.join(', ')}], ${f.label}`).join('\n');
   return out;
 }
 
 /* ───────── Fiches mémo ───────── */
 
-const plain = (h) => String(h || '').replace(/\[\[FIG:[^\]]*\]\]/g, ' ').replace(/\[\[\/?MAIN\]\]/gi, '').replace(/<\/(p|li|h[1-4]|tr|blockquote)>/gi, '\n').replace(/<br\s*\/?>/gi, '\n').replace(/<\/t[dh]>/gi, ' | ').replace(/<[^>]+>/g, '')
+const plain = (h) => String(h || '').replace(/\[\[FIG:[^\]]*\]\]/g, ' ').replace(/\[\[\/?MAIN\]\]/gi, '').replace(/\[\[\/?COLS?\]\]/g, '\n').replace(/<\/(p|li|h[1-4]|tr|blockquote)>/gi, '\n').replace(/<br\s*\/?>/gi, '\n').replace(/<\/t[dh]>/gi, ' | ').replace(/<[^>]+>/g, '')
   .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&rsquo;/g, '’').replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim();
 
 /** Découpe un cours en sections à réviser : ses grandes parties (h2), à défaut ses sous-parties (h3), à défaut le cours entier. */
@@ -251,4 +271,40 @@ Réponds uniquement par l'identifiant (le mot avant les deux-points), sans rien 
   const res = await model.generateContent(parts);
   const out = (res.response.text() || '').trim().toLowerCase().replace(/[^a-z]/g, '');
   return validSubject(out);
+}
+
+/* ---------- Cours déposé tel quel (sans mise en forme) ----------
+   Le document d'origine est gardé et affiché tel quel. Son texte brut, découpé en parties
+   d'environ 6 000 caractères (« Pages 3 à 5 »), sert uniquement aux fiches mémo et aux QCM. */
+const escHtml = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+export function textToHtml(pages, { paged = true } = {}) {
+  const list = (Array.isArray(pages) ? pages : [pages]).map((p) => String(p || '').replace(/\r/g, '').replace(/[ \t]+/g, ' ').trim());
+  const groups = []; let cur = null;
+  list.forEach((t, i) => {
+    if (!cur || cur.len >= 6000) { cur = { from: i + 1, to: i + 1, texts: [], len: 0 }; groups.push(cur); }
+    if (t) { cur.texts.push(t); cur.len += t.length; }
+    cur.to = i + 1;
+  });
+  // Un seul long texte (fichier texte) : découpé à son tour en parties, aux sauts de paragraphe.
+  if (!paged && groups.length === 1 && groups[0].len > 6000) {
+    const paras = groups[0].texts.join('\n\n').split(/\n\s*\n/); const parts = [[]]; let len = 0;
+    for (const p of paras) { if (len > 6000) { parts.push([]); len = 0; } parts[parts.length - 1].push(p); len += p.length; }
+    return parts.map((ps, k) => `<h2>Partie ${k + 1}</h2>\n${ps.map((p) => `<p>${escHtml(p.trim()).replace(/\n/g, '<br>')}</p>`).join('\n')}`).join('\n');
+  }
+  return groups.filter((g) => g.len).map((g) => {
+    const head = !paged ? 'Tout le cours' : g.from === g.to ? `Page ${g.from}` : `Pages ${g.from} à ${g.to}`;
+    return `<h2>${head}</h2>\n${g.texts.map((t) => t.split(/\n\s*\n/).map((p) => `<p>${escHtml(p.trim()).replace(/\n/g, '<br>')}</p>`).join('\n')).join('\n')}`;
+  }).join('\n');
+}
+
+export const TRANSCRIBE_PROMPT = `Tu reçois le cours d'un étudiant en première année de santé : photos de notes ou PDF scanné.
+Retranscris fidèlement TOUT le texte, dans l'ordre de lecture, sans rien ajouter, résumer ni reformuler. Texte brut, sans HTML ni Markdown.
+Ignore les schémas et les images (n'en décris aucun). Passage illisible : écris [illisible].
+Avant le texte de chaque page ou photo, écris seule sur une ligne : === PAGE n === (n = numéro de la page ou de la photo, à partir de 1).`;
+
+/** Découpe la sortie de TRANSCRIBE_PROMPT en textes de pages. */
+export function splitTranscribed(raw) {
+  const parts = String(raw || '').split(/^\s*=+\s*PAGE\s*\d+\s*=+\s*$/im).map((t) => t.trim());
+  if (parts[0] === '') parts.shift();
+  return parts.length ? parts : [String(raw || '')];
 }

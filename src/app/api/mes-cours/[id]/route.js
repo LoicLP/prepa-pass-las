@@ -17,7 +17,14 @@ export async function GET(request, { params }) {
     const { data } = await admin().storage.from(BUCKET).createSignedUrls(paths, 7200);
     (data || []).forEach((d, i) => { if (d?.signedUrl) figures[i + 1] = d.signedUrl; });
   }
-  return Response.json({ cours: c, figures });
+  // Cours déposé tel quel : liens temporaires vers le document d'origine.
+  let sources = [];
+  if (c.raw && Array.isArray(c.files) && c.files.length) {
+    const { data } = await admin().storage.from(BUCKET).createSignedUrls(c.files.map((f) => `${user.id}/cours/${id}/${f.path}`), 7200);
+    sources = c.files.map((f, i) => ({ type: f.type, url: data?.[i]?.signedUrl || null }));
+  }
+  const { files, ...pub } = c; // eslint-disable-line no-unused-vars
+  return Response.json({ cours: pub, figures, sources });
 }
 
 /* Renommer, changer de matière, ou compléter à la main un passage marqué [illisible]. */
@@ -86,7 +93,8 @@ export async function DELETE(request, { params }) {
     const figPaths = Array.from({ length: c?.figs || 0 }, (_, i) => `${user.id}/cours/${id}/fig-${i + 1}.jpg`);
     const { data: fl } = await sb.storage.from(BUCKET).list(`${user.id}/cours/${id}/fiches`, { limit: 200 });
     const fichePaths = (fl || []).map((f) => `${user.id}/cours/${id}/fiches/${f.name}`);
-    await sb.storage.from(BUCKET).remove([`${user.id}/cours/${id}.json`, `${user.id}/cours/${id}/fiches.json`, `${user.id}/cours/${id}/flashcards.json`, `${user.id}/cours/${id}/qcm-history.json`, ...figPaths, ...fichePaths]);
+    const srcPaths = (Array.isArray(c?.files) ? c.files : []).map((f) => `${user.id}/cours/${id}/${f.path}`);
+    await sb.storage.from(BUCKET).remove([...srcPaths, `${user.id}/cours/${id}.json`, `${user.id}/cours/${id}/fiches.json`, `${user.id}/cours/${id}/flashcards.json`, `${user.id}/cours/${id}/qcm-history.json`, ...figPaths, ...fichePaths]);
     await writeIndex(sb, user.id, (await readIndex(sb, user.id)).filter((x) => x.id !== id));
     return Response.json({ ok: true });
   } catch (e) { console.error('[mes-cours DELETE]', e?.message); return Response.json({ error: 'Suppression impossible.' }, { status: 500 }); }

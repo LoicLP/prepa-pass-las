@@ -8,6 +8,7 @@ import MesCoursFiches from './MesCoursFiches';
 import MesCoursQcm from './MesCoursQcm';
 import { supabase } from '@/lib/supabase';
 import { SUBJECT_LIST, subjectById, SubjectLogo } from './subjectStyle';
+import { tooLongMessage } from '@/lib/mesCoursLimits';
 
 // C'est le <main> du tableau de bord qui défile, pas la fenêtre.
 const scrollPageTop = () => { const m = [...document.querySelectorAll('main')].find((x) => x.style.overflowY === 'auto'); (m || window).scrollTo({ top: 0, behavior: 'instant' }); };
@@ -64,6 +65,72 @@ async function pdfPagesToImages(file) {
     }
     return out;
   } catch (e) { console.warn('[mes-cours] rendu des pages PDF impossible', e); return []; }
+}
+
+/* Longueur d'un fichier (pages, caractères de texte) : mesurée dès qu'il est choisi,
+   pour refuser tout de suite un cours trop long au lieu d'échouer après la mise en forme. */
+async function measureDoc(file) {
+  if (file.type.startsWith('text/')) return { pages: 0, chars: (await file.text()).trim().length };
+  if (file.type !== 'application/pdf') return null;
+  try {
+    const pdfjs = await import('pdfjs-dist');
+    pdfjs.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs';
+    const doc = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise;
+    let chars = 0;
+    for (let n = 1; n <= doc.numPages; n++) {
+      const tc = await (await doc.getPage(n)).getTextContent();
+      chars += tc.items.reduce((a, it) => a + (it.str ? it.str.trim().length : 0), 0);
+    }
+    return { pages: doc.numPages, chars };
+  } catch { return null; } // PDF illisible ici : le serveur fera la vérification
+}
+
+/* Pages d'un PDF dont le texte est sur plusieurs colonnes, d'après la position des lignes de texte :
+   une page compte si plusieurs lignes ont du texte à la fois dans la moitié gauche et dans la moitié droite,
+   séparées par une marge verticale. Renvoie [{ page, cols }] (cols = 2 ou 3). */
+async function pdfColumnPages(file) {
+  try {
+    const pdfjs = await import('pdfjs-dist');
+    pdfjs.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs';
+    const doc = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise;
+    const out = [];
+    for (let n = 1; n <= Math.min(doc.numPages, 60); n++) {
+      const page = await doc.getPage(n);
+      const W = page.getViewport({ scale: 1 }).width;
+      const tc = await page.getTextContent();
+      const lines = {};
+      for (const it of tc.items) {
+        if (!it.str || !it.str.trim()) continue;
+        const y = Math.round(it.transform[5] / 3); const x0 = it.transform[4] / W; const x1 = (it.transform[4] + (it.width || 0)) / W;
+        (lines[y] ||= []).push([x0, x1]);
+      }
+      const all = Object.values(lines); let split2 = 0, split3 = 0;
+      for (const segs of all) {
+        segs.sort((a, b) => a[0] - b[0]);
+        // Blocs d'une même ligne séparés par un vrai blanc (> 4 % de la largeur)
+        const blocks = []; for (const s of segs) { const b = blocks[blocks.length - 1]; if (b && s[0] - b[1] < 0.04) b[1] = Math.max(b[1], s[1]); else blocks.push([...s]); }
+        if (blocks.length >= 2 && blocks[0][0] < 0.45 && blocks[blocks.length - 1][0] > 0.45) split2++;
+        if (blocks.length >= 3) split3++;
+      }
+      if (all.length && split2 >= 3 && split2 >= all.length * 0.3) out.push({ page: n, cols: split3 >= split2 * 0.6 ? 3 : 2 });
+    }
+    return out;
+  } catch { return []; }
+}
+
+/* Texte d'un PDF, page par page (dépôt tel quel : sert aux fiches mémo et aux QCM). */
+async function pdfPagesText(file) {
+  try {
+    const pdfjs = await import('pdfjs-dist');
+    pdfjs.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs';
+    const doc = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise;
+    const out = [];
+    for (let n = 1; n <= doc.numPages; n++) {
+      const tc = await (await doc.getPage(n)).getTextContent();
+      out.push(tc.items.map((it) => (it.str || '') + (it.hasEOL ? '\n' : '')).join('').replace(/\n{3,}/g, '\n\n'));
+    }
+    return out;
+  } catch { return null; }
 }
 
 /* Petit extrait du cours, envoyé pour deviner sa matière : début du texte et/ou 1 à 2 pages réduites. */
@@ -168,7 +235,7 @@ export default function MesCours({ accessToken, locked = false }) {
   const [readMode, setReadMode] = useState(null);
   const open = async (c, mode = null, resume = false) => {
     setOpening(c.id); setError(null);
-    try { const d = await api(`/api/mes-cours/${c.id}`); setCurrent({ ...d.cours, figures: d.figures || {} }); setStartMode(resume ? null : mode); setResumeMode(resume ? mode : null); setReadMode(mode); setView('read'); if (!resume) scrollPageTop(); }
+    try { const d = await api(`/api/mes-cours/${c.id}`); setCurrent({ ...d.cours, figures: d.figures || {}, sources: d.sources || [] }); setStartMode(resume ? null : mode); setResumeMode(resume ? mode : null); setReadMode(mode); setView('read'); if (!resume) scrollPageTop(); }
     catch (e) { setError(e.message); }
     finally { setOpening(null); restoring.current = false; setResuming(false); }
   };
@@ -379,7 +446,7 @@ function CoursCard({ c, busy, onOpen }) {
       style={{ background: '#fffdf6', boxShadow: '0 1px 0 #fff inset, 0 18px 34px -24px rgba(66,50,10,.45), 0 2px 6px rgba(66,50,10,.06)' }}>
       <div className="h-[30px] pl-[38px] pr-3 flex items-center justify-between gap-2 text-white text-[10px] font-extrabold tracking-[.1em]" style={{ background: `rgb(${rgb})` }}>
         <span className="truncate inline-flex items-center gap-1.5">{sj && <SubjectLogo id={sj.id} size={12} />}{meta}</span>
-        <span className="shrink-0 inline-flex items-center h-[18px] px-[7px] rounded-full bg-white/95 text-[10px] font-extrabold tracking-normal" style={{ color: `rgb(${rgb})` }}>Mon cours</span>
+        <span className="shrink-0 inline-flex items-center h-[18px] px-[7px] rounded-full bg-white/95 text-[10px] font-extrabold tracking-normal" style={{ color: `rgb(${rgb})` }}>{c.raw ? 'Tel quel' : 'Mon cours'}</span>
       </div>
       <span aria-hidden="true" className="absolute left-[26px] top-[30px] bottom-0 w-[1.5px]" style={{ background: '#f2b8b8' }} />
       <div className="flex-1 pt-2.5 pr-[18px] pl-[38px] flex flex-col" style={{ backgroundImage: 'repeating-linear-gradient(transparent 0, transparent 23px, #ebe6d6 23px, #ebe6d6 24px)', backgroundPosition: '0 9px' }}>
@@ -418,6 +485,17 @@ function ImportPanel({ api, initialFiles, onCancel, onDone }) {
   useEffect(() => () => { items.forEach((it) => it.url && URL.revokeObjectURL(it.url)); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const isDoc = items.length === 1 && FILE_TYPES.includes(items[0].file.type);
+  // Fichier trop long : repéré dès le choix du fichier (quelques secondes au plus).
+  const [measure, setMeasure] = useState(null); // { pages, chars } | 'busy' | null
+  const docKey = isDoc ? `${items[0].file.name}:${items[0].file.size}` : '';
+  useEffect(() => {
+    if (!docKey) { setMeasure(null); return; }
+    let live = true;
+    setMeasure('busy');
+    measureDoc(items[0].file).then((m) => { if (live) setMeasure(m); });
+    return () => { live = false; };
+  }, [docKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const tooLong = measure && measure !== 'busy' ? tooLongMessage(measure) : null;
   const total = useMemo(() => items.reduce((a, it) => a + it.file.size, 0), [items]);
 
   const add = async (fileList) => {
@@ -478,14 +556,19 @@ function ImportPanel({ api, initialFiles, onCancel, onDone }) {
   const remove = (i) => setItems((prev) => { const it = prev[i]; if (it?.url) URL.revokeObjectURL(it.url); return prev.filter((_, j) => j !== i); });
   const move = (i, d) => setItems((prev) => { const j = i + d; if (j < 0 || j >= prev.length) return prev; const n = [...prev]; [n[i], n[j]] = [n[j], n[i]]; return n; });
 
-  const submit = async () => {
+  // raw : dépôt tel quel, sans mise en forme (immédiat, et sans limite de longueur).
+  const submit = async (raw = false) => {
     if (!items.length || step) return;
     if (total > MAX_TOTAL) { setError('Import trop volumineux (18 Mo au maximum). Découpe ton cours en plusieurs parties.'); return; }
+    if (tooLong && !raw) return;
     setError(null);
     try {
       setStep('upload');
-      const pages = isDoc && items[0].file.type === 'application/pdf' ? await pdfPagesToImages(items[0].file) : [];
-      const prep = await api('/api/mes-cours/upload', { method: 'POST', body: JSON.stringify({ files: items.map((it) => ({ type: it.file.type, size: it.file.size })), pages: pages.map((b) => ({ size: b.size })) }) });
+      const isPdf = isDoc && items[0].file.type === 'application/pdf';
+      const pages = isPdf && !raw ? await pdfPagesToImages(items[0].file) : [];
+      const pagesText = isPdf && raw ? await pdfPagesText(items[0].file) : null;
+      const columns = isPdf && !raw ? await pdfColumnPages(items[0].file) : [];
+      const prep = await api('/api/mes-cours/upload', { method: 'POST', body: JSON.stringify({ raw, files: items.map((it) => ({ type: it.file.type, size: it.file.size })), pages: pages.map((b) => ({ size: b.size })), measure: measure && measure !== 'busy' ? measure : null }) });
       for (let i = 0; i < items.length; i++) {
         const { error: upErr } = await supabase.storage.from(prep.bucket).uploadToSignedUrl(prep.uploads[i].path, prep.uploads[i].token, items[i].file, { contentType: items[i].file.type });
         if (upErr) throw new Error('L’envoi du fichier a échoué. Vérifie ta connexion et réessaie.');
@@ -494,19 +577,19 @@ function ImportPanel({ api, initialFiles, onCancel, onDone }) {
         // Une page qui ne part pas n'empêche pas l'import : seuls ses schémas manqueront.
         await supabase.storage.from(prep.bucket).uploadToSignedUrl(prep.pageUploads[i].path, prep.pageUploads[i].token, pages[i], { contentType: 'image/jpeg' }).catch(() => {});
       }
-      setStep('format');
-      const done = await api('/api/mes-cours', { method: 'POST', body: JSON.stringify({ lot: prep.lot, title: title.trim(), subject, sourceName: isDoc ? items[0].file.name : '' }) });
+      setStep(raw ? 'save' : 'format');
+      const done = await api('/api/mes-cours', { method: 'POST', body: JSON.stringify({ lot: prep.lot, title: title.trim(), subject, sourceName: isDoc ? items[0].file.name : '', raw, pagesText, columns }) });
       onDone(done.cours);
     } catch (e) { setError(e.message); setStep(null); }
   };
 
-  const busy = step === 'upload' || step === 'format';
+  const busy = step === 'upload' || step === 'format' || step === 'save';
   if (busy) {
     return (
       <div className="max-w-xl mx-auto bg-white rounded-3xl border border-gray-100 shadow-sm px-6 py-14 text-center">
         <div className="w-14 h-14 mx-auto mb-5 rounded-full border-4 border-indigo-100 border-t-indigo-600 animate-spin" />
-        <h2 className="text-lg font-black text-gray-900 mb-1.5">{step === 'upload' ? 'Envoi de ton cours…' : 'Mise en forme en cours…'}</h2>
-        <p className="text-sm text-gray-500 max-w-sm mx-auto">{step === 'upload' ? 'Quelques secondes.' : 'Ton cours est retranscrit mot pour mot, puis structuré. Cela peut prendre une à deux minutes pour un long cours : garde cette page ouverte.'}</p>
+        <h2 className="text-lg font-black text-gray-900 mb-1.5">{step === 'upload' ? 'Envoi de ton cours…' : step === 'save' ? 'Enregistrement de ton cours…' : 'Mise en forme en cours…'}</h2>
+        <p className="text-sm text-gray-500 max-w-sm mx-auto">{step === 'upload' || step === 'save' ? 'Quelques secondes.' : 'Ton cours est retranscrit mot pour mot, puis structuré. Cela peut prendre une à deux minutes pour un long cours : garde cette page ouverte.'}</p>
       </div>
     );
   }
@@ -551,7 +634,7 @@ function ImportPanel({ api, initialFiles, onCancel, onDone }) {
             {isDoc ? (
               <div className="flex items-center gap-3 rounded-xl border border-gray-200 px-3.5 py-3">
                 <span className="text-violet-600"><Icon d={I.file} /></span>
-                <span className="min-w-0 flex-1"><span className="block text-sm font-semibold text-gray-900 truncate">{items[0].file.name}</span><span className="block text-xs text-gray-500">{fmtSize(items[0].file.size)}</span></span>
+                <span className="min-w-0 flex-1"><span className="block text-sm font-semibold text-gray-900 truncate">{items[0].file.name}</span><span className="block text-xs text-gray-500">{fmtSize(items[0].file.size)}{measure === 'busy' ? ' · vérification de la longueur…' : measure?.pages ? ` · ${measure.pages} page${measure.pages > 1 ? 's' : ''}` : ''}</span></span>
                 <button type="button" onClick={() => remove(0)} aria-label="Retirer le fichier" className="text-gray-400 hover:text-red-600 p-1"><Icon d={I.x} size={16} /></button>
               </div>
             ) : (
@@ -607,13 +690,16 @@ function ImportPanel({ api, initialFiles, onCancel, onDone }) {
           </div>
         )}
 
+        {tooLong && <p className="mt-4 rounded-xl bg-amber-50 border border-amber-200 px-4 py-3 text-sm text-amber-900">{tooLong} Tu peux aussi le <strong>d&eacute;poser tel quel</strong>, sans mise en forme : pas de limite de longueur.</p>}
         {error && <p className="mt-4 rounded-xl bg-red-50 border border-red-100 px-4 py-3 text-sm text-red-700">{error}</p>}
 
         <div className="flex flex-wrap items-center gap-3 mt-6">
-          <button onClick={submit} disabled={!items.length || step === 'prepare'} className="inline-flex items-center px-6 py-3 bg-indigo-600 text-white text-sm font-bold rounded-full hover:bg-indigo-700 transition-colors disabled:opacity-40 disabled:cursor-not-allowed">Mettre en forme mon cours</button>
+          <button onClick={() => submit(false)} disabled={!items.length || step === 'prepare' || measure === 'busy' || !!tooLong} className="inline-flex items-center px-6 py-3 bg-indigo-600 text-white text-sm font-bold rounded-full hover:bg-indigo-700 transition-colors disabled:opacity-40 disabled:cursor-not-allowed">Mettre en forme mon cours</button>
+          <button onClick={() => submit(true)} disabled={!items.length || step === 'prepare'} title="Ton document est gardé tel quel, sans mise en forme. Fiches mémo et QCM restent disponibles." className="inline-flex items-center px-5 py-3 bg-white text-gray-900 text-sm font-bold rounded-full border border-gray-300 hover:border-indigo-400 transition-colors disabled:opacity-40 disabled:cursor-not-allowed">D&eacute;poser tel quel</button>
           <button onClick={onCancel} className="text-sm font-semibold text-gray-500 hover:text-gray-800">Annuler</button>
         </div>
-        <p className="text-xs text-gray-400 mt-4">Pour une bonne lecture : photo nette, bien &agrave; plat, sans ombre, une page par photo.</p>
+        <p className="text-xs text-gray-500 mt-4"><strong className="text-gray-700">D&eacute;poser tel quel</strong> garde ton document sans mise en forme, en quelques secondes : tu le lis comme il est, et les fiches m&eacute;mo et QCM restent disponibles.</p>
+        <p className="text-xs text-gray-400 mt-1.5">Pour une bonne lecture : photo nette, bien &agrave; plat, sans ombre, une page par photo.</p>
       </div>
     </div>
   );
@@ -621,6 +707,65 @@ function ImportPanel({ api, initialFiles, onCancel, onDone }) {
 
 /* ---------- Lecture ---------- */
 /* Sommaire : un titre tout en capitales passe en minuscules, numérotation (I., II., A.) conservée. */
+/* PDF d'origine rendu page par page dans la page (un PDF dans un cadre ne s'affiche pas partout, sur iPhone notamment). */
+function RawPdf({ url, title }) {
+  const box = useRef(null);
+  const [state, setState] = useState({ done: 0, total: 0, error: false });
+  useEffect(() => {
+    let live = true; let doc = null;
+    (async () => {
+      try {
+        const pdfjs = await import('pdfjs-dist');
+        pdfjs.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs';
+        doc = await pdfjs.getDocument({ url }).promise;
+        if (!live) return;
+        setState({ done: 0, total: doc.numPages, error: false });
+        const width = Math.min(1600, (box.current?.clientWidth || 800) * Math.min(2, window.devicePixelRatio || 1));
+        for (let n = 1; n <= doc.numPages && live; n++) {
+          const page = await doc.getPage(n);
+          const vp = page.getViewport({ scale: width / page.getViewport({ scale: 1 }).width });
+          const c = document.createElement('canvas');
+          c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+          c.className = 'block w-full h-auto rounded-[14px] bg-white';
+          c.style.boxShadow = '0 0 0 1px rgba(0,0,0,.08)';
+          c.setAttribute('aria-label', `Page ${n}`); c.setAttribute('role', 'img');
+          await page.render({ canvasContext: c.getContext('2d'), canvas: c, viewport: vp, intent: 'print' }).promise;
+          if (!live) return;
+          box.current?.appendChild(c);
+          setState((st) => ({ ...st, done: n }));
+        }
+      } catch (e) { console.warn('[mes-cours] affichage du PDF', e); if (live) setState((st) => ({ ...st, error: true })); }
+    })();
+    return () => { live = false; doc?.destroy?.(); if (box.current) box.current.innerHTML = ''; }; // eslint-disable-line react-hooks/exhaustive-deps
+  }, [url]);
+  return (
+    <div className="flex flex-col gap-3">
+      <div ref={box} className="flex flex-col gap-3" aria-label={title} />
+      {state.error ? <p className="m-0 text-sm text-[#6b6b73]">Ton PDF n&rsquo;a pas pu &ecirc;tre affich&eacute; ici.</p>
+        : state.done < state.total || !state.total ? <p className="m-0 text-[13px] text-[#8a8a93]">{state.total ? `Chargement des pages… ${state.done}/${state.total}` : 'Chargement du PDF…'}</p> : null}
+      <a href={url} target="_blank" rel="noopener noreferrer" className="self-start text-[13px] font-bold text-indigo-600 hover:text-indigo-800">Ouvrir le PDF d&rsquo;origine</a>
+    </div>
+  );
+}
+
+/* Cours déposé tel quel : le document d'origine, sans mise en forme. */
+function RawDocument({ cours }) {
+  const src = cours.sources || [];
+  if (!src.length || src.some((x) => !x.url)) return <p className="m-0 text-sm text-[#6b6b73]">Ton document n&rsquo;a pas pu &ecirc;tre charg&eacute;. Rouvre le cours dans un instant.</p>;
+  if (src[0].type === 'application/pdf') return <RawPdf url={src[0].url} title={cours.title} />;
+  if (src[0].type.startsWith('text/')) {
+    return <div className="mes-cours-content whitespace-pre-wrap" dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(cours.html || '', { ALLOWED_TAGS: ['h2', 'p', 'br'] }).replace(/<h2>[^<]*<\/h2>/g, '') }} />;
+  }
+  return (
+    <div className="flex flex-col gap-4">
+      {src.map((x, i) => (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img key={i} src={x.url} alt={`Page ${i + 1} du cours`} loading="lazy" className="block w-full h-auto rounded-[16px]" style={{ boxShadow: '0 0 0 1px rgba(0,0,0,.07)' }} />
+      ))}
+    </div>
+  );
+}
+
 function tocLabel(text) {
   if (!/[a-zà-ÿ]/i.test(text) || text !== text.toUpperCase()) return text;
   const m = text.match(/^((?:[IVXLC]+|[A-Z]|\d+)[.)]\s*)?(.*)$/s);
@@ -650,7 +795,13 @@ function Reader({ cours, api, free = false, initialMode = null, resumeMode = nul
       return src && /^https:\/\//.test(src)
         ? `<figure class="${cls}"${width ? ` style="--fw:${w}%"` : ''}><img src="${src.replace(/"/g, '&quot;')}" alt="Schéma ${n} du cours" loading="lazy" /></figure>`
         : '<p>[Schéma indisponible]</p>';
-    }), [cours.html, cours.figures]);
+    })
+    // Colonnes du document d'origine (texte à gauche et à droite de la page) : gardées côte à côte.
+    .replace(/(?:<p>\s*)?\[\[COLS\]\](?:\s*<\/p>)?([\s\S]*?)(?:<p>\s*)?\[\[\/COLS\]\](?:\s*<\/p>)?/g, (_, inner) => {
+      const cols = inner.split(/(?:<p>\s*)?\[\[COL\]\](?:\s*<\/p>)?/);
+      return `<div class="mc-cols" style="--n:${cols.length}">${cols.map((c) => `<div class="mc-col">${c}</div>`).join('')}</div>`;
+    })
+    .replace(/\[\[\/?COLS?\]\]/g, ''), [cours.html, cours.figures]);
   // Sommaire : les titres de niveau 1-2 reçoivent une ancre.
   const { body, toc, gaps, fills } = useMemo(() => {
     const entries = [];
@@ -737,7 +888,7 @@ function Reader({ cours, api, free = false, initialMode = null, resumeMode = nul
   const leave = (close) => () => { if (initialMode) onBack(); else { close(false); scrollPageTop(); } };
   const startQcm = () => { setQcm(true); scrollPageTop(); };
   const startCards = () => { setCards(true); scrollPageTop(); };
-  const hasGap = gaps > 0;
+  const hasGap = !cours.raw && gaps > 0;
   const [gapAt, setGapAt] = useState(-1);
   const [gapTick, setGapTick] = useState(0);
   const [gapEdit, setGapEdit] = useState(null); // { index, before, after, text, saving, error }
@@ -835,16 +986,46 @@ function Reader({ cours, api, free = false, initialMode = null, resumeMode = nul
     catch (e) { setError(e.message); setBusy(false); }
   };
 
+  // Cours déposé tel quel sans texte (photos, scan) : son texte est lu une fois, au premier passage en QCM ou fiches.
+  const needText = (qcm || cards) && cours.raw && !cours.textReady;
+  const [textErr, setTextErr] = useState(null);
+  useEffect(() => {
+    if (!needText) return;
+    let live = true; setTextErr(null);
+    api(`/api/mes-cours/${cours.id}/texte`, { method: 'POST' })
+      .then((r) => { if (live) onPatched({ html: r.html, textReady: true }); })
+      .catch((e) => { if (live) setTextErr(e.message); });
+    return () => { live = false; };
+  }, [needText]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (needText) {
+    return (
+      <div className="max-w-[640px] mx-auto rounded-[28px] bg-white px-6 py-12 text-center flex flex-col items-center gap-3" style={{ boxShadow: 'inset 0 0 0 1px rgba(0,0,0,.07)' }}>
+        {textErr ? (
+          <>
+            <p className="m-0 font-jakarta text-[20px] font-extrabold tracking-[-0.02em]">Lecture impossible</p>
+            <p className="m-0 text-[14px] text-[#45454d] max-w-sm">{textErr}</p>
+            <button onClick={() => { setQcm(false); setCards(false); if (initialMode) onBack(); }} className="mt-2 h-11 px-5 rounded-full bg-[#141414] text-white text-sm font-bold hover:bg-black/80">Retour au cours</button>
+          </>
+        ) : (
+          <>
+            <svg width="28" height="28" className="animate-spin text-indigo-600" fill="none" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke="currentColor" strokeOpacity=".2" strokeWidth="3" /><path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" strokeWidth="3" strokeLinecap="round" /></svg>
+            <p className="m-0 font-jakarta text-[20px] font-extrabold tracking-[-0.02em]">Lecture de ton cours…</p>
+            <p className="m-0 text-[14px] text-[#45454d] max-w-sm">On lit le texte de ton document une seule fois, pour en tirer tes {qcm ? 'QCM' : 'fiches mémo'}. Cela peut prendre une minute pour un long cours.</p>
+          </>
+        )}
+      </div>
+    );
+  }
   if (qcm) return <MesCoursQcm cours={cours} api={api} onBack={leave(setQcm)} backLabel={initialMode ? 'Mes cours' : undefined} />;
   if (cards) return <MesCoursFiches cours={cours} api={api} onBack={leave(setCards)} backLabel={initialMode ? 'Mes cours' : undefined} />;
 
-  const hasToc = toc.length >= 2;
+  const hasToc = !cours.raw && toc.length >= 2;
   const sj = subjectById(cours.subject);
   const rgb = sj?.rgb || MC_RGB;
   const ring = (a) => ({ boxShadow: `inset 0 0 0 1px rgba(0,0,0,${a})` });
   const pill = 'h-11 px-4 rounded-full bg-white text-[13px] font-bold inline-flex items-center gap-2 transition-colors hover:bg-[hsl(0_0%_97%)]';
   const pct = Math.round(progress * 100);
-  const meta = [SOURCE_LABEL[cours.source] || 'Import', cours.pages ? `${cours.pages} page${cours.pages > 1 ? 's' : ''}` : null, `importé le ${fmtDate(cours.createdAt)}`].filter(Boolean).join(' · ');
+  const meta = [SOURCE_LABEL[cours.source] || 'Import', cours.raw ? 'déposé tel quel' : null, cours.pages ? `${cours.pages} page${cours.pages > 1 ? 's' : ''}` : null, `importé le ${fmtDate(cours.createdAt)}`].filter(Boolean).join(' · ');
   // Liste du sommaire, partagée entre la colonne (grand écran) et la feuille (mobile).
   const tocList = toc.map((t, i) => {
     const on = active === i; const done = i < active;
@@ -869,17 +1050,22 @@ function Reader({ cours, api, free = false, initialMode = null, resumeMode = nul
         <button onClick={onBack} className={`${pill} pl-3`} style={ring(0.08)}><Icon d={I.back} size={16} /> Mes cours</button>
         <div className="flex flex-wrap items-center gap-2">
           {/* Taille du texte */}
-          <span className="h-11 rounded-full bg-white inline-flex items-center p-1" style={ring(0.08)} role="group" aria-label="Taille du texte">
+          {!cours.raw && <span className="h-11 rounded-full bg-white inline-flex items-center p-1" style={ring(0.08)} role="group" aria-label="Taille du texte">
             <button onClick={() => changeFs(-1)} disabled={fs === 0} aria-label="Texte plus petit" className="w-9 h-9 rounded-full grid place-items-center text-[13px] font-extrabold hover:bg-[hsl(0_0%_95%)] disabled:opacity-30">A</button>
             <span className="w-px h-5 bg-black/10" aria-hidden="true" />
             <button onClick={() => changeFs(1)} disabled={fs === 2} aria-label="Texte plus grand" className="w-9 h-9 rounded-full grid place-items-center text-[17px] font-extrabold hover:bg-[hsl(0_0%_95%)] disabled:opacity-30">A</button>
-          </span>
-          {/<mark>/.test(html) && (
+          </span>}
+          {!cours.raw && /<mark>/.test(html) && (
             <button onClick={() => setHl((v) => !v)} aria-pressed={hl} className={pill} title="Surligner les idées importantes"
               style={hl ? { background: tint('217,119,6', 0.12), color: '#92400e', boxShadow: 'inset 0 0 0 1px rgba(217,119,6,.28)' } : { ...ring(0.08), color: '#45454d' }}>
               <span className="w-2.5 h-2.5 rounded-[3px]" style={{ background: hl ? '#f59e0b' : '#d4d4d8' }} aria-hidden="true" /><span className="hidden sm:inline">Surlignage</span>
             </button>
           )}
+          {cours.raw ? (cours.sources?.[0]?.url && (
+            <a href={cours.sources[0].url} target="_blank" rel="noopener noreferrer" className={pill} style={ring(0.08)} title="Ouvrir ton document d’origine">
+              <Icon d={I.download} size={16} /><span className="hidden sm:inline">{cours.sources.length > 1 ? 'Ouvrir la 1re page' : 'Ouvrir l’original'}</span>
+            </a>
+          )) : (
           <button onClick={download} disabled={pdfState === 'busy'} aria-busy={pdfState === 'busy'} className={`${pill} disabled:cursor-wait`}
             title={pdfState === 'error' ? 'Le PDF n’a pas pu être généré, réessaie.' : 'Télécharger ce cours en PDF'}
             style={pdfState === 'error' ? { boxShadow: 'inset 0 0 0 1px rgba(220,38,38,.3)', color: '#b91c1c' } : ring(0.08)}>
@@ -888,6 +1074,7 @@ function Reader({ cours, api, free = false, initialMode = null, resumeMode = nul
             ) : <Icon d={I.download} size={16} />}
             <span className="hidden sm:inline">{pdfState === 'busy' ? 'Préparation…' : pdfState === 'error' ? 'Réessayer' : 'Télécharger'}</span>
           </button>
+          )}
           {confirmDel ? (
             <span className="h-11 pl-4 pr-1.5 rounded-full bg-white inline-flex items-center gap-1.5" style={{ boxShadow: 'inset 0 0 0 1px rgba(220,38,38,.25)' }}>
               <span className="text-[13px] font-semibold text-[#45454d]">{free ? 'Supprimer ? Ton import gratuit ne sera pas rendu.' : 'Supprimer ?'}</span>
@@ -991,7 +1178,9 @@ function Reader({ cours, api, free = false, initialMode = null, resumeMode = nul
                 </button>
               </div>
             )}
+            {cours.raw ? <RawDocument cours={cours} /> : (
             <div ref={contentRef} onClick={onContentClick} onKeyDown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && (e.target.classList?.contains('mc-gap') || e.target.classList?.contains('mc-filled'))) { e.preventDefault(); onContentClick(e); } }} className={`mes-cours-content${hl ? '' : ' no-hl'}`} style={{ fontSize: FS[fs] }} dangerouslySetInnerHTML={bodyHtml} />
+            )}
           </article>
 
           {/* Fin du cours : passer à l'entraînement */}
@@ -1006,7 +1195,7 @@ function Reader({ cours, api, free = false, initialMode = null, resumeMode = nul
               <button onClick={startCards} className="h-11 px-5 rounded-full bg-white text-sm font-bold hover:bg-[hsl(0_0%_97%)]" style={{ boxShadow: `inset 0 0 0 1px rgba(${rgb},.22)` }}>Fiches m&eacute;mo</button>
             </div>
           </div>
-          <p className="m-0 px-2 text-[12px] text-[#8a8a93] print:hidden">Mise en forme automatique : le contenu de ton cours n&rsquo;est pas modifi&eacute;. En cas de doute sur un mot ou un chiffre, ton document d&rsquo;origine fait foi.</p>
+          {!cours.raw && <p className="m-0 px-2 text-[12px] text-[#8a8a93] print:hidden">Mise en forme automatique : le contenu de ton cours n&rsquo;est pas modifi&eacute;. En cas de doute sur un mot ou un chiffre, ton document d&rsquo;origine fait foi.</p>}
         </div>
       </div>
 
@@ -1115,6 +1304,20 @@ function Reader({ cours, api, free = false, initialMode = null, resumeMode = nul
         @media (max-width: 640px) {
           .mes-cours-content figure.fig-l, .mes-cours-content figure.fig-r { float: none; width: auto; max-width: min(100%, 420px); margin: 1.1em auto 1.3em; }
           .mes-cours-content figure.fig-c { width: auto; }
+        }
+        /* Colonnes du document d'origine : côte à côte, séparées d'un filet ; empilées sur téléphone */
+        .mes-cours-content .mc-cols { display: grid; grid-template-columns: repeat(var(--n, 2), minmax(0, 1fr)); gap: 0; margin: .4em 0 1.2em; clear: both; }
+        .mes-cours-content .mc-col { min-width: 0; padding: 0 1.1em; }
+        .mes-cours-content .mc-col:first-child { padding-left: 0; }
+        .mes-cours-content .mc-col:last-child { padding-right: 0; }
+        .mes-cours-content .mc-col + .mc-col { border-left: 1px solid rgba(0,0,0,.07); }
+        .mes-cours-content .mc-col > :first-child { margin-top: 0; }
+        .mes-cours-content .mc-col > :last-child { margin-bottom: 0; }
+        .mes-cours-content .mc-col figure.fig-l, .mes-cours-content .mc-col figure.fig-r { float: none; width: auto; margin: .8em auto; }
+        @media (max-width: 640px) {
+          .mes-cours-content .mc-cols { grid-template-columns: minmax(0, 1fr); }
+          .mes-cours-content .mc-col { padding: 0; }
+          .mes-cours-content .mc-col + .mc-col { border-left: 0; margin-top: 1em; padding-top: 1em; border-top: 1px solid rgba(0,0,0,.07); }
         }
         .mes-cours-content hr { border: 0; border-top: 1px solid rgba(0,0,0,.08); margin: 1.6em 0; }
         /* Tableaux : carte arrondie, en-têtes marqués, lignes alternées */

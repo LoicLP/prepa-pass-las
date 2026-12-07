@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto';
 import { admin, userFrom, quota, limitMessage, ensureBucket, BUCKET, ACCEPTED, MAX_FILES, MAX_TOTAL_BYTES, MAX_PDF_PAGES, MAX_PAGES_BYTES } from '@/lib/mesCours';
+import { tooLongMessage } from '@/lib/mesCoursLimits';
 
 /* Prépare un import : renvoie une URL d'envoi signée par fichier. Les fichiers partent
    directement du navigateur vers le stockage (pas de limite de taille de requête côté serveur). */
@@ -13,6 +14,13 @@ export async function POST(request) {
   if (files.some((f) => !ACCEPTED[f?.type])) return Response.json({ error: 'Format non pris en charge. Utilise des photos (JPG, PNG), un PDF ou un fichier texte.' }, { status: 400 });
   const total = files.reduce((a, f) => a + (Number(f.size) || 0), 0);
   if (total > MAX_TOTAL_BYTES) return Response.json({ error: 'Import trop volumineux (18 Mo au maximum). Découpe ton cours en plusieurs parties.' }, { status: 400 });
+
+  // Longueur mesurée par le navigateur au choix du fichier : un cours trop long est refusé avant tout envoi.
+  const m = body?.measure;
+  if (!body?.raw && m && typeof m === 'object') { // un dépôt tel quel n'est pas mis en forme : pas de limite de longueur
+    const msg = tooLongMessage({ pages: Math.max(0, Number(m.pages) || 0), chars: Math.max(0, Number(m.chars) || 0) });
+    if (msg) return Response.json({ error: msg, code: 'too_long' }, { status: 413 });
+  }
 
   // Pages d'un PDF rendues en image par le navigateur : servent uniquement à recadrer les schémas.
   const pages = Array.isArray(body?.pages) ? body.pages : [];

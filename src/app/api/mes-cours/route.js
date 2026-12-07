@@ -2,7 +2,8 @@ import { randomUUID } from 'crypto';
 import { analysePage, cropFigure, detectFigures, layoutOf } from '@/lib/figureCrop';
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import { alertAdmin } from '@/lib/alert';
-import { admin, userFrom, quota, countImport, limitMessage, ensureBucket, readIndex, writeIndex, writeJson, sanitizeCourseHtml, BUCKET, ACCEPTED, MAX_FILES, MAX_TOTAL_BYTES, MAX_PDF_PAGES, MAX_FIGS, formatPrompt, detectSubject, validSubject, readJson, writeJson as saveJson } from '@/lib/mesCours';
+import { tooLongMessage } from '@/lib/mesCoursLimits';
+import { admin, userFrom, quota, countImport, limitMessage, ensureBucket, readIndex, writeIndex, writeJson, sanitizeCourseHtml, BUCKET, ACCEPTED, MAX_FILES, MAX_TOTAL_BYTES, MAX_PDF_PAGES, MAX_FIGS, formatPrompt, normalizeColumns, textToHtml, detectSubject, validSubject, readJson, writeJson as saveJson } from '@/lib/mesCours';
 
 export const maxDuration = 300; // la mise en forme d'un long cours prend plus d'une minute
 
@@ -66,6 +67,45 @@ export async function POST(request) {
     if (!mainNames.length) return Response.json({ error: 'Fichiers introuvables. Relance l’import.' }, { status: 400 });
     if (mainNames.length > MAX_FILES) { await cleanup(names); return Response.json({ error: 'Trop de fichiers.' }, { status: 400 }); }
 
+    // Dépôt tel quel : pas de mise en forme. Le document d'origine est gardé ; son texte (s'il en a) sert aux fiches et QCM.
+    if (body?.raw) {
+      const id = randomUUID(); const now = new Date().toISOString();
+      const files = []; let kind = 'photo'; let pagesText = null; let paged = true;
+      for (const [i, n] of mainNames.entries()) {
+        const ext = n.split('.').pop(); const mime = MIME_BY_EXT[ext];
+        if (!mime) continue;
+        if (mime === 'application/pdf') kind = 'pdf';
+        if (mime.startsWith('text/')) {
+          kind = 'texte'; paged = false;
+          const { data: blob } = await sb.storage.from(BUCKET).download(`${dir}/${n}`);
+          pagesText = [blob ? await blob.text() : ''];
+        }
+        const dest = `${user.id}/cours/${id}/src/${i}.${ext}`;
+        const { error: me } = await sb.storage.from(BUCKET).move(`${dir}/${n}`, dest);
+        if (me) throw me;
+        files.push({ path: `src/${i}.${ext}`, type: mime });
+      }
+      if (!files.length) { await cleanup(names); return Response.json({ error: 'Aucun fichier lisible.' }, { status: 400 }); }
+      // Texte d'un PDF : extrait par le navigateur, page par page (un PDF scanné n'en a pas).
+      if (kind === 'pdf' && Array.isArray(body?.pagesText)) {
+        const t = body.pagesText.slice(0, 2000).map((x) => String(x || '').slice(0, 20000));
+        if (t.join('').replace(/\s/g, '').length >= t.length * 40) pagesText = t;
+      }
+      const html = pagesText ? textToHtml(pagesText, { paged }) : '';
+      const plainText = html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+      const title = (String(body?.title || '').trim() || sourceName.replace(/\.[a-z0-9]+$/i, '') || 'Cours sans titre').slice(0, 120);
+      let subject = validSubject(String(body?.subject || ''));
+      if (!subject && plainText) subject = await detectSubject(new GoogleGenerativeAI(process.env.GEMINI_API_KEY), { text: plainText, hint: title }).catch(() => null);
+      const pageCount = kind === 'photo' ? files.length : kind === 'pdf' ? (Array.isArray(body?.pagesText) ? body.pagesText.length : null) : null;
+      const meta = { id, title, subject, createdAt: now, updatedAt: now, source: kind, raw: true, textReady: plainText.length >= 120, pages: pageCount, figs: 0, sourceName: sourceName || null, chars: plainText.length };
+      await writeJson(sb, `${user.id}/cours/${id}.json`, { ...meta, files, html });
+      const before = await readIndex(sb, user.id);
+      await writeIndex(sb, user.id, [meta, ...before]);
+      try { await countImport(sb, user.id, before); } catch (e) { console.error('[mes-cours compteur]', e?.message); }
+      await cleanup(names.filter((x) => !mainNames.includes(x)));
+      return Response.json({ cours: meta });
+    }
+
     const parts = []; let total = 0; let kind = 'photo';
     const pageBufs = {}; // numéro de page (1…) → image où recadrer les schémas
     for (const n of mainNames) {
@@ -82,6 +122,10 @@ export async function POST(request) {
       }
     }
     if (!parts.length) { await cleanup(names); return Response.json({ error: 'Aucun fichier lisible.' }, { status: 400 }); }
+    // Fichier texte : sa longueur se mesure directement, avant la mise en forme.
+    const textChars = parts.reduce((a, p) => a + (p.text ? p.text.trim().length : 0), 0);
+    const longMsg = kind === 'texte' ? tooLongMessage({ chars: textChars }) : null;
+    if (longMsg) { await cleanup(names); return Response.json({ error: longMsg, code: 'too_long' }, { status: 413 }); }
 
     // Pages d'un PDF : les images rendues par le navigateur servent à repérer et découper les illustrations.
     if (kind === 'pdf') {
@@ -93,17 +137,17 @@ export async function POST(request) {
 
     // 1) Repérage des illustrations, page par page.
     const pageNums = Object.keys(pageBufs).map(Number).sort((x, y) => x - y);
-    const figList = pageNums.length ? await detectFigures(genAI, pageBufs, MAX_FIGS) : [];
+    const figList = pageNums.length ? await detectFigures(genAI, pageBufs, MAX_FIGS).catch((e) => { console.error('[mes-cours schémas]', e?.message); return []; }) : [];
 
     // 2) Retranscription et mise en forme ; le modèle place chaque illustration par son numéro.
     const model = genAI.getGenerativeModel({ model: 'gemini-2.5-flash', generationConfig: { temperature: 0, maxOutputTokens: 65536 } });
-    const result = await model.generateContent([{ text: formatPrompt(pageNums.length ? figList : null) }, ...parts]);
+    const result = await model.generateContent([{ text: formatPrompt(pageNums.length ? figList : null, kind === 'pdf' && Array.isArray(body?.columns) ? body.columns.filter((c) => Number.isInteger(c?.page) && [2, 3].includes(c?.cols)).slice(0, 60) : []) }, ...parts]);
     const cand = result.response.candidates?.[0];
     const raw = (result.response.text() || '').replace(/^```(?:html)?\s*/i, '').replace(/```\s*$/, '').trim();
     if (cand?.finishReason === 'MAX_TOKENS') { await cleanup(names); return Response.json({ error: 'Ce cours est trop long pour être mis en forme en une fois. Importe-le en plusieurs parties (par chapitre, par exemple).' }, { status: 413 }); }
 
     const m = /^\s*TITRE\s*:\s*(.+)\s*$/im.exec(raw.split('\n').slice(0, 3).join('\n'));
-    let html = sanitizeCourseHtml(m ? raw.replace(m[0], '') : raw);
+    let html = normalizeColumns(sanitizeCourseHtml(m ? raw.replace(m[0], '') : raw));
     if (html.replace(/<[^>]+>/g, '').trim().length < 20) { await cleanup(names); return Response.json({ error: 'Impossible de lire ce document. Vérifie que la photo est nette et bien cadrée, puis réessaie.' }, { status: 422 }); }
 
     const id = randomUUID(); const now = new Date().toISOString();
@@ -142,8 +186,8 @@ export async function POST(request) {
     if (first && norm(first[2]) === norm(title)) html = html.slice(first[0].length).trim();
     // Matière : celle choisie par l'étudiant à l'import, sinon devinée à partir du cours mis en forme.
     let subject = validSubject(String(body?.subject || ''));
-    if (!subject) subject = await detectSubject(genAI, { text: html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' '), hint: title }).catch(() => null);
-    const meta = { id, title, subject, createdAt: now, updatedAt: now, source: kind, pages: kind === 'photo' ? parts.length : null, figs, sourceName: sourceName || null, chars: html.replace(/<[^>]+>/g, '').length };
+    if (!subject) subject = await detectSubject(genAI, { text: html.replace(/\[\[\/?COLS?\]\]/g, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' '), hint: title }).catch(() => null);
+    const meta = { id, title, subject, createdAt: now, updatedAt: now, source: kind, pages: kind === 'photo' ? parts.length : null, figs, sourceName: sourceName || null, chars: html.replace(/\[\[[^\]]*\]\]/g, '').replace(/<[^>]+>/g, '').length };
     await writeJson(sb, `${user.id}/cours/${id}.json`, { ...meta, html });
     const before = await readIndex(sb, user.id);
     await writeIndex(sb, user.id, [meta, ...before]);

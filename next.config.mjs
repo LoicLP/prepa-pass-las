@@ -1,5 +1,9 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // sharp (recadrage des schémas de « Mes cours ») : ses binaires natifs doivent partir avec la fonction.
+  outputFileTracingIncludes: {
+    '/api/mes-cours': ['./node_modules/sharp/**/*', './node_modules/@img/**/*'],
+  },
   async redirects() {
     return [
       { source: '/index.html', destination: '/', permanent: true },
