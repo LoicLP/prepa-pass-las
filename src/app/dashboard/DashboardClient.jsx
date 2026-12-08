@@ -27,6 +27,7 @@ import { computeMastery } from '@/lib/mastery';
 import { PROGRAMME_DATA } from '@/data/programme';
 import { computeStreakWithJokers } from '@/lib/gamification';
 import MesCours from './MesCours';
+import TarifsPage from '@/app/tarifs/TarifsClient';
 import ProgressionPage from './ProgressionPage';
 import ObjectifsPage from './ObjectifsPage';
 import { useDailyQcm } from '@/components/ui/DailyQcmMeter';
@@ -128,7 +129,7 @@ export default function DashboardPage() {
   const [sectionReady, setSectionReady] = useState(false);
   useEffect(() => {
     const s = new URLSearchParams(window.location.search).get('section');
-    if (s && ['overview', 'fiches', 'mescours', 'progression', 'objectifs', 'historique', 'account'].includes(s)) setActiveSection(s);
+    if (s && ['overview', 'fiches', 'mescours', 'progression', 'objectifs', 'historique', 'account', 'premium'].includes(s)) setActiveSection(s);
     setSectionReady(true);
   }, []);
   useEffect(() => {
@@ -146,6 +147,23 @@ export default function DashboardPage() {
     setActiveSection(id); setNavKey((k) => k + 1);
     if (mainRef.current) mainRef.current.scrollTop = 0;
   };
+  // Les offres s'ouvrent dans le tableau de bord : tout lien vers /tarifs cliqué ici
+  // (menu, compteur QCM, cartes verrouillées, QCM en cours…) affiche la section « Premium ».
+  const goSectionRef = useRef(null);
+  useEffect(() => {
+    const onClick = (e) => {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const a = e.target.closest?.('a[href]');
+      if (!a || a.target === '_blank') return;
+      const url = new URL(a.href, window.location.href);
+      if (url.origin !== window.location.origin || url.pathname !== '/tarifs') return;
+      e.preventDefault(); e.stopPropagation();
+      track('premium_section_open', { from: 'dashboard' });
+      goSectionRef.current?.('premium');
+    };
+    document.addEventListener('click', onClick, true);
+    return () => document.removeEventListener('click', onClick, true);
+  }, []);
   const [historyFilter, setHistoryFilter] = useState('all');
   const [visibleCount, setVisibleCount] = useState(10);
   const [chartMode, setChartMode] = useState('epreuves');
@@ -249,6 +267,7 @@ export default function DashboardPage() {
   const effectiveQcmView = qcmView || activeQCM?.initialView || 'quiz';
   const qcmImmersive = !QCM_SELECTION_VIEWS.includes(effectiveQcmView);
   const closeExamen = () => { setActiveExamen(false); setExamenView(null); setStatsRefresh(k => k + 1); };
+  goSectionRef.current = (id) => { if (activeQCM) closeQCM(); if (activeExamen) closeExamen(); setMobileMenuOpen(false); goSection(id); };
   // Depuis l'examen : « Importer un cours » ouvre la section Mes cours.
   const openMesCoursFromExam = () => {
     closeExamen();
@@ -1041,6 +1060,9 @@ export default function DashboardPage() {
               </PremiumBlurGate>
             )}
 
+
+            {/* ===== PREMIUM : les offres, sans quitter le tableau de bord ===== */}
+            {activeSection === 'premium' && <TarifsPage embedded />}
 
             {/* ===== MON COMPTE ===== */}
             {activeSection === 'account' && (
@@ -3001,8 +3023,9 @@ function DashboardSideNav({ activeSection, setActiveSection, isPremiumPlus, tier
             {/* Devenir Premium : petite capsule ambre, tant que l'abonnement n'est pas actif */}
             {!isPremiumPlus && (
               <Link href="/tarifs" title={tier === 'gratuit' ? 'Devenir Premium' : 'Voir les offres'}
+                aria-current={activeSection === 'premium' ? 'page' : undefined}
                 className="hover:brightness-[0.97] transition"
-                style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, padding: '11px 4px 10px', margin: '8px 4px 0', borderRadius: 18, textDecoration: 'none', background: 'linear-gradient(rgba(217,119,6,.10),rgba(217,119,6,.10)), hsl(0 0% 95%)', boxShadow: 'inset 0 0 0 1px rgba(217,119,6,.16)' }}>
+                style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, padding: '11px 4px 10px', margin: '8px 4px 0', borderRadius: 18, textDecoration: 'none', background: `linear-gradient(rgba(217,119,6,${activeSection === 'premium' ? '.2' : '.10'}),rgba(217,119,6,${activeSection === 'premium' ? '.2' : '.10'})), hsl(0 0% 95%)`, boxShadow: `inset 0 0 0 ${activeSection === 'premium' ? '1.5px rgba(217,119,6,.45)' : '1px rgba(217,119,6,.16)'}` }}>
                 <span style={{ width: 34, height: 34, background: '#d97706', borderRadius: 11, display: 'grid', placeItems: 'center', color: '#fff' }}>
                   <svg width="17" height="17" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.9"><path strokeLinecap="round" strokeLinejoin="round" d="M9.813 15.904 9 18.75l-.813-2.846a4.5 4.5 0 0 0-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 0 0 3.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 0 0 3.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 0 0-3.09 3.09Z" /></svg>
                 </span>

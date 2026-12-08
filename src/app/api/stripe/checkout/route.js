@@ -122,7 +122,8 @@ export async function POST(request) {
       'line_items[0][price]': priceId,
       'line_items[0][quantity]': '1',
       success_url: `${baseUrl}/payment/success`,
-      cancel_url: `${baseUrl}/tarifs`,
+      // Paiement abandonné : retour là où l'élève a cliqué (tableau de bord ou page Tarifs).
+      cancel_url: body?.from === 'dashboard' ? `${baseUrl}/dashboard?section=premium` : `${baseUrl}/tarifs`,
       ...promoParams,
       'metadata[site]': SITE_METADATA.site,
       'metadata[site_name]': SITE_METADATA.site_name,

@@ -53,7 +53,8 @@ const FAQ = [
   ['Y a-t-il un engagement de durée ?', 'Non, aucun engagement. Tu peux résilier en 2 clics depuis ton tableau de bord. Ton accès reste actif jusqu’à la fin de la période payée.'],
 ];
 
-export default function TarifsPage() {
+/* embedded : affichée dans le tableau de bord (section « Premium »), sans quitter l'espace élève. */
+export default function TarifsPage({ embedded = false }) {
   const { tier, isLoaded } = usePremium();
   const { user, accessToken } = useAuth();
   // Évalué dès le rendu : évite d'afficher un instant le prix plein avant le prix promo
@@ -72,7 +73,7 @@ export default function TarifsPage() {
       const res = await fetch('/api/stripe/checkout', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${accessToken}` },
-        body: JSON.stringify({ plan, period: per }),
+        body: JSON.stringify({ plan, period: per, from: embedded ? 'dashboard' : undefined }),
       });
       const data = await res.json();
       if (data.url) window.location.href = data.url;
@@ -102,14 +103,20 @@ export default function TarifsPage() {
   const loading = loadingPlan === `premium+-${period}`;
 
   return (
-    <div className="bg-white text-slate-900">
+    <div className={embedded ? 'text-slate-900 rounded-[28px] bg-white overflow-hidden' : 'bg-white text-slate-900'}>
       {/* En-tête */}
-      <section className="pt-28 pb-10 md:pt-36 md:pb-12 bg-gradient-to-b from-[#eef2ff] via-white to-white">
+      <section className={`${embedded ? 'pt-10 pb-8 md:pt-12' : 'pt-28 pb-10 md:pt-36 md:pb-12'} bg-gradient-to-b from-[#eef2ff] via-white to-white`}>
         <div className="max-w-3xl mx-auto px-4 sm:px-6 text-center">
-          <p className="m-0 text-[12px] font-extrabold uppercase tracking-[0.08em] text-indigo-600">Tarifs</p>
+          <p className="m-0 text-[12px] font-extrabold uppercase tracking-[0.08em] text-indigo-600">{embedded ? 'Premium' : 'Tarifs'}</p>
+          {embedded ? (
+            <h1 className="mt-3 font-jakarta text-[32px] sm:text-[42px] font-extrabold tracking-[-0.04em] leading-[1.06]">
+              Passe à Premium,<br className="sm:hidden" /> révise sans limite.
+            </h1>
+          ) : (
           <h1 className="mt-3 font-jakarta text-[38px] sm:text-[52px] font-extrabold tracking-[-0.04em] leading-[1.04]">
             Gratuit pour commencer,<br className="sm:hidden" /> Premium pour tout.
           </h1>
+          )}
           <p className="mt-5 text-[17px] text-slate-500 leading-relaxed max-w-xl mx-auto">
             Le plan gratuit te donne{' '}<strong className="text-slate-900">50 QCM corrigés par jour</strong>, sans carte bancaire. Premium se prend au mois ou à l&apos;année, sans engagement.
           </p>
@@ -135,7 +142,7 @@ export default function TarifsPage() {
       </section>
 
       {/* Formules */}
-      <section id="formules" className="pb-16 md:pb-20">
+      <section id="formules" className={embedded ? 'pb-12' : 'pb-16 md:pb-20'}>
         <div className="max-w-4xl mx-auto px-4 sm:px-6 grid md:grid-cols-[0.85fr_1.15fr] gap-4 items-stretch">
           {/* Découverte */}
           <div className="rounded-[28px] bg-white p-7 sm:p-8 flex flex-col" style={{ boxShadow: 'inset 0 0 0 1px rgba(0,0,0,.09)' }}>
@@ -147,9 +154,9 @@ export default function TarifsPage() {
               {isLoaded && tier === 'gratuit' ? (
                 <span className="h-12 w-full rounded-full bg-slate-100 text-slate-500 text-[14px] font-bold inline-flex items-center justify-center gap-2"><Check /> Plan actuel</span>
               ) : (
-                <Link href={isLoaded && user ? '/dashboard' : '/inscription'}
+                <Link href={isLoaded && user ? (embedded ? '/dashboard?section=account' : '/dashboard') : '/inscription'}
                   className="h-12 w-full rounded-full bg-white text-slate-900 text-[14px] font-bold inline-flex items-center justify-center gap-2 hover:bg-slate-50 transition-colors" style={{ boxShadow: 'inset 0 0 0 1px rgba(0,0,0,.14)' }}>
-                  {isLoaded && user ? 'Mon tableau de bord' : 'Commencer gratuitement'} <Arrow />
+                  {isLoaded && user ? (embedded ? 'Mon compte' : 'Mon tableau de bord') : 'Commencer gratuitement'} <Arrow />
                 </Link>
               )}
             </div>
@@ -225,8 +232,8 @@ export default function TarifsPage() {
         </div>
 
         {/* FAQ */}
-        <div className="max-w-3xl mx-auto px-4 sm:px-6 mt-20">
-          <h2 className="font-jakarta text-[28px] md:text-[34px] font-extrabold tracking-[-0.035em] text-center">Questions sur les tarifs</h2>
+        <div className={`max-w-3xl mx-auto px-4 sm:px-6 ${embedded ? 'mt-14' : 'mt-20'}`}>
+          <h2 className="m-0 font-jakarta text-[28px] md:text-[34px] font-extrabold tracking-[-0.035em] text-center">Questions sur les tarifs</h2>
           <div className="mt-8 flex flex-col gap-2.5">
             {FAQ.map(([q, a]) => (
               <details key={q} className="group rounded-[20px] bg-slate-50 px-5 sm:px-6 open:bg-white open:shadow-[inset_0_0_0_1px_rgba(0,0,0,.08)] transition-colors">
